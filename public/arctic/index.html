@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#091525">
+  <title>Frost Forts</title>
+  <link rel="icon" href="/arctic/assets/bear-red.webp" type="image/webp">
+  <link rel="stylesheet" href="/arctic/style.css">
+  <script type="module" src="/arctic/app.js"></script>
+</head>
+<body>
+  <div class="site" id="site">
+    <header class="masthead">
+      <div class="mast-inner">
+        <a class="brand" href="/arctic/"><span class="logo" aria-hidden="true">❄</span><span>FROST<span class="brand-accent"> FORTS</span></span></a>
+        <div class="header-actions">
+          <button class="header-button" id="help-button" type="button"><span class="circle-icon" aria-hidden="true">?</span> How to play</button>
+          <button class="header-button fullscreen" id="fullscreen" type="button" aria-label="Enter fullscreen" title="Enter fullscreen"><span aria-hidden="true">⛶</span></button>
+        </div>
+      </div>
+    </header>
+
+    <main class="host" id="host" hidden>
+      <div class="arena-heading">
+        <div>
+          <p class="overline">THE BATTLEFIELD</p>
+          <h1 id="arena-title">Glacier Bay</h1>
+        </div>
+        <div class="arena-options">
+          <label class="map-pick" id="map-pick" for="map-select"><span>Map</span><select id="map-select"></select></label>
+          <div class="mode" aria-label="Game mode">
+            <button type="button" id="party-mode" aria-pressed="true">TV Party</button>
+            <button type="button" id="solo-mode" aria-pressed="false">Solo vs AI</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="arena" id="arena" aria-label="Glacier battlefield">
+        <canvas id="battle" role="img" aria-label="Both ice forts face each other across a glacier bay."></canvas>
+
+        <div class="scoreboard" aria-label="Match scoreboard">
+          <div class="team-score west">
+            <span class="team-mark" aria-hidden="true">⚑</span>
+            <div class="team-data"><b>WEST FORT</b><div class="team-roster" id="west-roster" aria-hidden="true"></div></div>
+            <strong id="west-number" aria-label="4 West bears standing">4/4</strong>
+          </div>
+          <div class="clock" id="match-clock"><span id="clock-label">TIME LEFT</span><strong id="clock">03:00</strong></div>
+          <div class="team-score east">
+            <span class="team-mark" aria-hidden="true">⚑</span>
+            <div class="team-data"><b>EAST FORT</b><div class="team-roster" id="east-roster" aria-hidden="true"></div></div>
+            <strong id="east-number" aria-label="4 East bears standing">4/4</strong>
+          </div>
+        </div>
+
+        <aside class="invite" id="invite" aria-label="Phone invitation">
+          <div class="invite-title"><span class="status-light"></span> JOIN ON PHONE</div>
+          <a id="invite-link" class="invite-link" aria-label="Open phone controller" hidden><span id="qr"></span></a>
+          <div class="room-code" id="room-code">•••••</div>
+          <button class="text-button" id="copy" type="button" disabled>Copy invite ↗</button>
+        </aside>
+
+        <div class="arena-center" id="lobby">
+          <div class="intro-icon" aria-hidden="true">✦</div>
+          <p class="eyebrow">ARCTIC SNOWBALL PARTY</p>
+          <h2>Snowball<br>showdown!</h2>
+          <p class="intro-copy">Hit the other bears. Last team standing wins.</p>
+          <div class="intro-actions">
+            <button class="primary" id="play-solo" type="button">Play solo <span aria-hidden="true">→</span></button>
+            <button class="secondary" id="start-team" type="button" disabled>Start match</button>
+          </div>
+          <p class="lobby-note" id="lobby-note" role="status">Scan the QR code to join with a phone.</p>
+        </div>
+
+        <div class="arena-center result" id="result" hidden>
+          <div class="intro-icon" aria-hidden="true">✦</div>
+          <p class="eyebrow">ROUND COMPLETE</p>
+          <h2 id="result-title">West Fort wins!</h2>
+          <p class="intro-copy" id="result-score"></p>
+          <div class="intro-actions">
+            <button class="primary" id="rematch" type="button">Play again <span aria-hidden="true">→</span></button>
+            <button class="secondary" id="back-lobby" type="button">Back to lobby</button>
+          </div>
+        </div>
+
+        <button class="action-pop" id="tv-action" type="button" hidden></button>
+        <button class="duck-button tv-duck" id="tv-duck" type="button" hidden>Duck</button>
+        <div class="arena-caption"><span class="status-light"></span><span id="arena-caption">TV LOBBY</span></div>
+        <button class="arena-exit" id="exit-round" type="button" hidden>End round</button>
+      </section>
+
+      <section class="loadout" aria-label="Animal loadout">
+        <div class="loadout-heading"><h2>Animal loadout</h2><p id="loadout-note">Drag to aim <span>·</span> Release to fire</p></div>
+        <div class="cards" id="tv-cards"></div>
+      </section>
+
+      <footer class="host-footer">
+        <span id="control-legend"><kbd>1</kbd>–<kbd>4</kbd> Select animal <i></i> <kbd>Space</kbd> Split / slam</span>
+        <span>1–8 phones <i></i> One shared screen</span>
+      </footer>
+    </main>
+  </div>
+
+  <main class="mobile" id="mobile" hidden>
+    <section class="join" id="join-panel">
+      <a class="brand" href="/arctic/"><span class="logo" aria-hidden="true">❄</span><span>FROST<span class="brand-accent"> FORTS</span></span></a>
+      <form id="join-form">
+        <h1 id="join-title">Join the match</h1>
+        <label for="code-input">TV room code</label>
+        <input id="code-input" name="code" minlength="5" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE">
+        <fieldset>
+          <legend>Choose your side</legend>
+          <div class="team-options">
+            <label><input type="radio" name="team" value="auto" checked><span>Auto</span></label>
+            <label><input type="radio" name="team" value="west"><span>← West</span></label>
+            <label><input type="radio" name="team" value="east"><span>East →</span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Bear color <small>Optional</small></legend>
+          <div class="color-options" id="color-options"></div>
+        </fieldset>
+        <div class="join-actions">
+          <button class="primary" type="submit" id="join-button">Join the TV</button>
+          <button class="secondary" type="button" id="cancel-preferences" hidden>Cancel</button>
+        </div>
+        <p id="join-error" role="status"></p>
+      </form>
+    </section>
+
+    <section class="phone" id="phone" hidden>
+      <header class="phone-header">
+        <div class="phone-id"><span class="logo" aria-hidden="true">❄</span><div><strong id="phone-team">WEST FORT</strong><small id="phone-player"></small></div></div>
+        <div class="phone-health" id="phone-health"><strong id="phone-hp">150 HP</strong><div id="phone-meter" role="meter" aria-label="Your bear's health" aria-valuemin="0" aria-valuemax="150" aria-valuenow="150"><span></span></div></div>
+        <button class="header-button" id="edit-preferences" type="button" hidden>Side &amp; color</button>
+        <div class="phone-clock" id="phone-clock">03:00</div>
+        <button class="header-button" id="phone-fullscreen" type="button" title="Enter fullscreen" aria-label="Enter fullscreen">⛶</button>
+      </header>
+      <div class="touch-zone" id="touch-zone" aria-label="Snowball and cannon aiming area">
+        <canvas id="phone-canvas" role="img" aria-label="Your polar bear and its animal cannon."></canvas>
+        <div class="touch-state" id="touch-state" aria-live="polite"></div>
+        <button class="action-pop" id="phone-action" type="button" hidden></button>
+        <button class="duck-button phone-duck" id="phone-duck" type="button" hidden>Duck</button>
+        <p id="touch-copy">Drag back, then release</p>
+      </div>
+      <section class="phone-tools">
+        <h2>Animal call-ins</h2>
+        <div class="cards phone-cards" id="phone-cards"></div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="solo-setup" class="help solo-setup">
+    <form id="solo-form">
+      <h2>Solo vs AI</h2>
+      <label class="map-pick solo-map" for="solo-map"><span>Map</span><select name="map" id="solo-map"></select></label>
+      <fieldset>
+        <legend>Choose your side</legend>
+        <div class="team-options">
+          <label><input type="radio" name="team" value="west" checked><span>← West</span></label>
+          <label><input type="radio" name="team" value="east"><span>East →</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Bear color</legend>
+        <div class="color-options" id="solo-colors"></div>
+      </fieldset>
+      <div class="join-actions">
+        <button class="primary" type="submit">Start solo</button>
+        <button class="secondary" type="button" id="cancel-solo">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="help" class="help">
+    <div class="help-heading"><h2>How to play</h2><form method="dialog"><button class="header-button" aria-label="Close help">×</button></form></div>
+    <ol>
+      <li><b>Join the TV</b><p>Scan the QR code, choose a side and pick a bear color. The TV host starts the round. AI bears fill empty spots on both sides.</p></li>
+      <li><b>Aim at a bear</b><p>Pull back to throw and pull down for a higher arc. An opponent lights up when your shot lines up. Tap Duck or press D to slip under an incoming shot.</p></li>
+      <li><b>Call in an animal</b><p>Choose a charged animal and launch it from the cannon. Tap or press Space mid-flight to split the penguins or drop the walrus.</p></li>
+      <li><b>Stay standing</b><p>Each bear has 150 HP. At zero HP, it sits out. The last team with bears standing wins. Overtime speeds up reloads and makes hits stronger.</p></li>
+    </ol>
+  </dialog>
+</body>
+</html>
