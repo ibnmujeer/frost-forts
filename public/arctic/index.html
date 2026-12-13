@@ -7,6 +7,7 @@
   <title>Frost Forts</title>
   <link rel="icon" href="/arctic/assets/bear-red.webp" type="image/webp">
   <link rel="stylesheet" href="/arctic/style.css">
+  <link rel="stylesheet" href="/arctic/party.css">
   <script type="module" src="/arctic/app.js"></script>
 </head>
 <body>
@@ -15,6 +16,7 @@
       <div class="mast-inner">
         <a class="brand" href="/arctic/"><span class="logo" aria-hidden="true">❄</span><span>FROST<span class="brand-accent"> FORTS</span></span></a>
         <div class="header-actions">
+          <a class="header-button" href="/arctic/?controller">Join with code</a>
           <button class="header-button" id="help-button" type="button"><span class="circle-icon" aria-hidden="true">?</span> How to play</button>
           <button class="header-button fullscreen" id="fullscreen" type="button" aria-label="Enter fullscreen" title="Enter fullscreen"><span aria-hidden="true">⛶</span></button>
         </div>
@@ -24,10 +26,11 @@
     <main class="host" id="host" hidden>
       <div class="arena-heading">
         <div>
-          <p class="overline">THE BATTLEFIELD</p>
+          <p class="overline">BATTLEFIELD</p>
           <h1 id="arena-title">Glacier Bay</h1>
         </div>
         <div class="arena-options">
+          <button class="header-button" type="button" id="rules">Classic Battle</button>
           <label class="map-pick" id="map-pick" for="map-select"><span>Map</span><select id="map-select"></select></label>
           <div class="mode" aria-label="Game mode">
             <button type="button" id="party-mode" aria-pressed="true">TV Party</button>
@@ -37,48 +40,52 @@
       </div>
 
       <section class="arena" id="arena" aria-label="Glacier battlefield">
-        <canvas id="battle" role="img" aria-label="Both ice forts face each other across a glacier bay."></canvas>
+        <canvas id="battle" role="img" aria-label="Two snowy peaks face each other across a glacier bay."></canvas>
 
+        <p class="signal" id="signal" role="status" hidden>Reconnecting to match…</p>
         <div class="scoreboard" aria-label="Match scoreboard">
           <div class="team-score west">
             <span class="team-mark" aria-hidden="true">⚑</span>
-            <div class="team-data"><b>WEST FORT</b><div class="team-roster" id="west-roster" aria-hidden="true"></div></div>
+            <div class="team-data"><b>WEST PEAK</b><div class="team-roster" id="west-roster" aria-hidden="true"></div></div>
             <strong id="west-number" aria-label="4 West bears standing">4/4</strong>
           </div>
           <div class="clock" id="match-clock"><span id="clock-label">TIME LEFT</span><strong id="clock">03:00</strong></div>
           <div class="team-score east">
             <span class="team-mark" aria-hidden="true">⚑</span>
-            <div class="team-data"><b>EAST FORT</b><div class="team-roster" id="east-roster" aria-hidden="true"></div></div>
+            <div class="team-data"><b>EAST PEAK</b><div class="team-roster" id="east-roster" aria-hidden="true"></div></div>
             <strong id="east-number" aria-label="4 East bears standing">4/4</strong>
           </div>
         </div>
 
+        <div class="party-center">
         <aside class="invite" id="invite" aria-label="Phone invitation">
-          <div class="invite-title"><span class="status-light"></span> JOIN ON PHONE</div>
+          <div class="invite-title"><span class="status-light"></span> SCAN TO JOIN</div>
           <a id="invite-link" class="invite-link" aria-label="Open phone controller" hidden><span id="qr"></span></a>
           <div class="room-code" id="room-code">•••••</div>
           <button class="text-button" id="copy" type="button" disabled>Copy invite ↗</button>
         </aside>
 
         <div class="arena-center" id="lobby">
-          <div class="intro-icon" aria-hidden="true">✦</div>
-          <p class="eyebrow">ARCTIC SNOWBALL PARTY</p>
-          <h2>Snowball<br>showdown!</h2>
-          <p class="intro-copy">Hit the other bears. Last team standing wins.</p>
+          <p class="eyebrow" id="party-count">TV PARTY · 0 / 8</p>
+          <h2>Snowball <br>showdown!</h2>
+          <p class="intro-copy" id="goal">Last team standing wins.</p>
           <div class="intro-actions">
-            <button class="primary" id="play-solo" type="button">Play solo <span aria-hidden="true">→</span></button>
-            <button class="secondary" id="start-team" type="button" disabled>Start match</button>
+            <button class="primary" id="start-team" type="button" disabled>Start match</button>
+            <button class="secondary" id="play-solo" type="button">Play solo</button>
           </div>
           <p class="lobby-note" id="lobby-note" role="status">Scan the QR code to join with a phone.</p>
         </div>
 
+        </div>
+        <button class="join-toggle" id="join-toggle" type="button" hidden>Join / Rejoin</button>
         <div class="arena-center result" id="result" hidden>
           <div class="intro-icon" aria-hidden="true">✦</div>
           <p class="eyebrow">ROUND COMPLETE</p>
-          <h2 id="result-title">West Fort wins!</h2>
+          <h2 id="result-title">West Peak wins!</h2>
           <p class="intro-copy" id="result-score"></p>
           <div class="intro-actions">
             <button class="primary" id="rematch" type="button">Play again <span aria-hidden="true">→</span></button>
+            <button class="secondary" id="podium" type="button">Awards & replay</button>
             <button class="secondary" id="back-lobby" type="button">Back to lobby</button>
           </div>
         </div>
@@ -106,8 +113,10 @@
       <a class="brand" href="/arctic/"><span class="logo" aria-hidden="true">❄</span><span>FROST<span class="brand-accent"> FORTS</span></span></a>
       <form id="join-form">
         <h1 id="join-title">Join the match</h1>
+        <button id="join-look" type="button" class="header-button">Customize bear</button>
         <label for="code-input">TV room code</label>
         <input id="code-input" name="code" minlength="5" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="ABCDE">
+        <p class="availability" id="availability" role="status"></p>
         <fieldset>
           <legend>Choose your side</legend>
           <div class="team-options">
@@ -121,6 +130,7 @@
           <div class="color-options" id="color-options"></div>
         </fieldset>
         <div class="join-actions">
+          <button type="button" class="secondary" id="leave-queue" hidden>Leave queue</button>
           <button class="primary" type="submit" id="join-button">Join the TV</button>
           <button class="secondary" type="button" id="cancel-preferences" hidden>Cancel</button>
         </div>
@@ -130,14 +140,21 @@
 
     <section class="phone" id="phone" hidden>
       <header class="phone-header">
-        <div class="phone-id"><span class="logo" aria-hidden="true">❄</span><div><strong id="phone-team">WEST FORT</strong><small id="phone-player"></small></div></div>
-        <div class="phone-health" id="phone-health"><strong id="phone-hp">150 HP</strong><div id="phone-meter" role="meter" aria-label="Your bear's health" aria-valuemin="0" aria-valuemax="150" aria-valuenow="150"><span></span></div></div>
+        <div class="phone-id"><span class="logo" aria-hidden="true">❄</span><div><strong id="phone-team">WEST PEAK</strong><small id="phone-player"></small></div></div>
+        <div class="phone-health" id="phone-health"><strong id="phone-hp">480 HP</strong><div id="phone-meter" role="meter" aria-label="Your bear's health" aria-valuemin="0" aria-valuemax="480" aria-valuenow="480"><span></span></div></div>
+        <button class="header-button" id="view-button" type="button" aria-pressed="false">Joystick</button>
         <button class="header-button" id="edit-preferences" type="button" hidden>Side &amp; color</button>
         <div class="phone-clock" id="phone-clock">03:00</div>
         <button class="header-button" id="phone-fullscreen" type="button" title="Enter fullscreen" aria-label="Enter fullscreen">⛶</button>
       </header>
       <div class="touch-zone" id="touch-zone" aria-label="Snowball and cannon aiming area">
-        <canvas id="phone-canvas" role="img" aria-label="Your polar bear and its animal cannon."></canvas>
+        <div class="phone-stage"><canvas id="phone-canvas" role="img" aria-label="Snowball fight"></canvas></div>
+        <div id="phone-party" hidden>
+          <strong id="party-mode-name"></strong><small id="party-goal"></small>
+          <div class="party-flex"><select id="map-vote" aria-label="Map vote"></select><button type="button" id="sled">Jump!</button></div>
+          <div class="party-flex"><button type="button" id="ready-up">Ready</button><button type="button" id="manage">Host controls</button><button type="button" id="phone-podium">Awards & replay</button></div>
+        </div>
+        <div class="pad" aria-hidden="true"><span id="stick"></span></div>
         <div class="touch-state" id="touch-state" aria-live="polite"></div>
         <button class="action-pop" id="phone-action" type="button" hidden></button>
         <button class="duck-button phone-duck" id="phone-duck" type="button" hidden>Duck</button>
@@ -154,6 +171,7 @@
     <form id="solo-form">
       <h2>Solo vs AI</h2>
       <label class="map-pick solo-map" for="solo-map"><span>Map</span><select name="map" id="solo-map"></select></label>
+      <div class="solo-options"><button id="solo-look" type="button" class="header-button">My bear</button><button id="solo-rules" type="button" class="header-button">Classic Battle</button></div>
       <fieldset>
         <legend>Choose your side</legend>
         <div class="team-options">
@@ -172,13 +190,54 @@
     </form>
   </dialog>
 
+  <dialog class="help sheet" id="locker">
+    <div class="help-heading"><h2>My bear</h2><button data-close>×</button></div>
+    <div class="closet"><span class="bear-icon" id="portrait"></span><label>Nickname<input maxlength="10" id="nick" placeholder="Your name" autocomplete="off"></label></div>
+    <div class="pickers">
+      <label>Class<select id="job"></select><small id="job-note"></small></label>
+      <label>Ultimate<select id="power"></select><small id="power-note"></small></label>
+      <label>Outfit<select id="suit"></select></label>
+      <label>Style<select id="gear"></select></label>
+    </div>
+    <p id="collection"></p>
+    <h3>Choose three animals</h3>
+    <div id="pack"></div>
+    <p id="pack-note" role="status"></p>
+    <button id="equip" class="primary">Save bear</button>
+  </dialog>
+  <dialog class="help sheet" id="room-settings">
+    <div class="help-heading"><h2 id="settings-title">Game mode</h2><button data-close>×</button></div>
+    <div id="mode-grid"></div>
+    <p id="mode-note"></p>
+    <label id="series">Series length<select id="best"><option value="3">Best of 3</option><option value="5">Best of 5</option></select></label>
+    <label id="remote-map">Host map<select id="host-map"></select></label>
+    <label class="toggle"><input type="checkbox" id="surprises" checked> Weather, supplies & orca jumps</label>
+    <p id="room-list"></p>
+    <div class="party-flex"><button id="set-game" class="primary">Apply</button><button id="start-remote">Start match</button><button id="remote-back">Back to lobby</button><button id="remote-qr">Toggle TV QR</button></div>
+  </dialog>
+  <dialog class="help sheet" id="winners">
+    <div class="help-heading"><h2>Awards</h2><button data-close>×</button></div>
+    <p id="outcome"></p><div id="medals"></div>
+    <button id="replay" class="primary">Watch highlights</button>
+  </dialog>
+  <dialog class="help sheet" id="highlights">
+    <div class="help-heading"><h2>Highlights</h2><button data-close>×</button></div>
+    <select aria-label="Choose a highlight"><option value="0">Final moments</option><option value="1">Biggest play</option></select>
+    <canvas width="540" height="960"></canvas><p role="status"></p>
+    <div class="party-flex"><button id="watch-clip">Replay</button><a hidden class="primary" id="save-clip">Save video</a><button hidden id="share-clip">Share</button></div>
+  </dialog>
+  <div id="skills" hidden><button id="ultimate">⚡</button><button id="catch">Catch</button><button id="rescue">Rescue</button><button id="target">Rival</button><button id="react">☺</button><button id="remote">Host</button></div>
+  <div id="wheel" hidden></div>
   <dialog id="help" class="help">
     <div class="help-heading"><h2>How to play</h2><form method="dialog"><button class="header-button" aria-label="Close help">×</button></form></div>
     <ol>
-      <li><b>Join the TV</b><p>Scan the QR code, choose a side and pick a bear color. The TV host starts the round. AI bears fill empty spots on both sides.</p></li>
-      <li><b>Aim at a bear</b><p>Pull back to throw and pull down for a higher arc. An opponent lights up when your shot lines up. Tap Duck or press D to slip under an incoming shot.</p></li>
-      <li><b>Call in an animal</b><p>Choose a charged animal and launch it from the cannon. Tap or press Space mid-flight to split the penguins or drop the walrus.</p></li>
-      <li><b>Stay standing</b><p>Each bear has 150 HP. At zero HP, it sits out. The last team with bears standing wins. Overtime speeds up reloads and makes hits stronger.</p></li>
+      <li><b>Join the TV</b><p>Scan the QR code, choose a side and pick a bear color. The host starts the round. Scan again to reconnect or take over an AI bear mid-match. If the room is full, join the queue and keep your phone open.</p></li>
+      <li><b>Aim at a bear</b><p>Pull back to throw and pull down for a higher arc. Only your phone shows your dotted line. Tap Joystick to aim with a colored circle on the TV. Tap Full game to switch back. Tap Duck or press D to slip under an incoming shot.</p></li>
+      <li><b>Call in an animal</b><p>Choose a charged animal and launch it from the cannon. Tap in flight or press Space to split the penguins or drop the walrus. A seal bowls through bears. Snowballs deal 20 HP.</p></li>
+      <li><b>Stay standing</b><p>Standard bears have 480 HP. Tanks have 600 HP. Seal strikes and heavy walrus hits send bears into the water. Climb back automatically with HP left. At zero HP you’re out. The last team with bears standing wins. Overtime speeds up reloads and makes hits stronger.</p></li>
+      <li><b>Party powers</b><p>Open Customize bear before joining to choose three animals, a class and an ultimate. Damage fills the lightning button. Catch just before a snowball lands to send it back. Rescue a teammate before they finish climbing.</p></li>
+      <li><b>Team up</b><p>Collide matching snowballs or walruses, or combine a seal and penguin. Four teammates hitting within 1.2 seconds start an avalanche. Aim for a balloon to claim a surprise.</p></li>
+      <li><b>Phone host</b><p>The first phone gets host controls. Choose a mode and start from there. Map votes decide the next match, with ties going to the host map. Ready is optional.</p></li>
     </ol>
   </dialog>
 </body>

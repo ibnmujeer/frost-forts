@@ -1,19 +1,28 @@
+import {setup,look,soloOptions,icon as iconFor,title} from './party.js';
+import {observe} from './replay.js';
+import {seriesDone} from './physics.js';
+import {standard,loot} from './catalog.js';
+import {landscape} from './render.js';
+import { decodeFrame } from './frames.js';
 import {
   STEP, DURATION, BEAR_HP, MAPS, TOOLS, COLORS, COLOR_KEYS, activeTool, advance, aimPreview, canDuck, canFire, createMatch,
-  direction, duck, fire, incomingHit, isDucking, isStanding, playerLabel, readPull, setAim, standing, trigger,
+  direction, duck, fire, incomingHit, isSliding, isDucking, isStanding, playerLabel, readPull, setAim, standing, trigger,
 } from './physics.js';
 import { bearIcon, drawArena, drawController } from './render.js';
 import qrcode from '../vendor/qrcode/qrcode.js';
 
 const $ = id => document.getElementById(id);
-const tools = Object.keys(TOOLS);
+let tools = ['snow',...standard];
 const query = new URLSearchParams(location.search);
+if (location.hostname.endsWith('.netlify.app') || document.querySelector('script[data-nf-variant="public"]')) {
+  document.documentElement.classList.add('hosted');
+}
 const phoneMode = query.has('join') || query.has('controller');
 const storageKey = phoneMode ? 'frost-phone' : 'frost-tv';
 const soloPlayers = [
   { id: 'local-player', team: 'west', slot: 0, color: 'coral', connected: true, bot: false },
 ];
-const fortName = team => team === 'west' ? 'West Fort' : 'East Fort';
+const sideName = team => team === 'west' ? 'West Peak' : 'East Peak';
 
 let saved = readStorage();
 let socket;
@@ -29,7 +38,12 @@ let soloMap = null;
 let visibleMap = null;
 let selected = 'snow';
 let localAim = null;
-let nextAimSend = 0;
+let joystick = false;
+try { joystick = phoneMode && localStorage.getItem('frost-view') === 'joystick'; } catch {}
+let aimTimer;
+let lastAimSent = 0;
+let resultAt = 0;
+let playClock = 0;
 let remoteAt = 0;
 let lastEvent = 0;
 let online = false;
@@ -37,13 +51,14 @@ let statusText = '';
 let roomPending = false;
 let currentPlayerView = null;
 let editingSeat = false;
+let seats = null;
 
 function readStorage() {
-  try { return JSON.parse(sessionStorage.getItem(storageKey)) || {}; } catch { return {}; }
+  try { return JSON.parse((phoneMode ? localStorage : sessionStorage).getItem(storageKey)) || {}; } catch { return {}; }
 }
 function remember(value) {
   saved = value;
-  try { sessionStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* The room still works without storage. */ }
+  try { (phoneMode ? localStorage : sessionStorage).setItem(storageKey, JSON.stringify(value)); } catch { /* The room still works without storage. */ }
 }
 function text(element, value) {
   if (element.textContent !== value) element.textContent = value;
@@ -64,20 +79,25 @@ function game() {
 function showMap(map) {
   if (map === visibleMap) return;
   visibleMap = map;
-  document.body.style.setProperty('--arena-image', 'url("/arctic/assets/' + map + '.webp")');
+  landscape(map).then(image=>{
+    if(!image||visibleMap!==map)return;
+    const apply=url=>{if(visibleMap===map)document.body.style.setProperty('--arena-image','url("'+url+'")')};
+    if(image.src)apply(image.src);
+    else image.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);apply(url);setTimeout(()=>URL.revokeObjectURL(url),60000);}},'image/webp',.94);
+  });
   text($('arena-title'), MAPS[map].name);
-  $('battle').setAttribute('aria-label', 'Two ice forts face each other across ' + MAPS[map].name + '.');
+  $('battle').setAttribute('aria-label', 'Two snowy peaks face each other across ' + MAPS[map].name + '.');
   $('map-select').value = map;
 }
 function player() {
   return game().players.find(p => p.id === (phoneMode ? playerId : 'local-player'));
 }
 function clock(time, overtime = false) {
-  const sec = Math.max(0, overtime ? Math.floor(time - DURATION) : Math.ceil(DURATION - time));
+  const sec = Math.max(0, overtime ? Math.floor(time - DURATION) : Math.ceil(DURATION - Math.max(0,time)));
   return Math.floor(sec / 60).toString().padStart(2, '0') + ':' + (sec % 60).toString().padStart(2, '0');
 }
 function select(tool) {
-  if (!Object.hasOwn(TOOLS, tool)) return;
+  if (!Object.prototype.hasOwnProperty.call(TOOLS, tool)) return;
   selected = tool;
   if (localAim) updateAim(localAim, true);
   updateInterface();
@@ -113,6 +133,45 @@ function showInvite(base) {
   $('copy').disabled = false;
 }
 
+function refreshSeats() {
+  if (!phoneMode || playerId) return;
+  const code = $('code-input').value.trim().toUpperCase();
+  const current = seats?.code === code ? seats : null;
+  const free = current ? current.west+current.east : 8;
+  const waiting = Boolean(current?.position);
+  const form = $('join-form');
+  for (const group of form.querySelectorAll('fieldset')) group.hidden = waiting || !free;
+  $('code-input').readOnly = waiting;
+  $('leave-queue').hidden = !waiting;
+  $('join-button').hidden = waiting;
+  for (const key of ['west','east']) {
+    const radio = form.querySelector('[value="'+key+'"]');
+    radio.disabled = current?.[key]===0;
+    if (radio.checked && radio.disabled) form.elements.team.value='auto';
+  }
+  for (const radio of form.querySelectorAll('[name="color"]')) {
+    radio.disabled = Boolean(current && !current.colors.includes(radio.value));
+    if (radio.disabled) radio.checked = false;
+  }
+  let note = '';
+  if (waiting) note = 'You’re #'+current.position+' in line. Keep this screen open to join automatically.';
+  else if (!free) note = 'All bears are taken. Join the queue for the next opening.';
+  else if (current) {
+    const phase = current.phase==='playing' ? 'Take over an AI bear' : 'Open spots';
+    note = phase+' · '+current.west+' West · '+current.east+' East';
+  }
+  text($('availability'), note);
+  text($('join-button'), free ? 'Join the TV' : 'Join queue');
+}
+
+function watchCode() {
+  if (!phoneMode || playerId || joinRequest) return;
+  const code = $('code-input').value.trim().toUpperCase();
+  if (code!==seats?.code) seats = null;
+  refreshSeats();
+  if (/^[A-Z2-9]{5}$/.test(code) && !send({type:'watch',code})) connect();
+}
+
 function connect() {
   if (socket && socket.readyState < WebSocket.CLOSING) return;
   clearTimeout(retry);
@@ -123,11 +182,30 @@ function connect() {
   current.addEventListener('open', () => {
     if (phoneMode) {
       if (joinRequest) send(joinRequest);
+      else watchCode();
     } else send({ type: 'host', code: saved.code, key: saved.key });
   });
   current.addEventListener('message', e => {
+    if (current !== socket) return;
     const msg = JSON.parse(e.data);
+    if(msg.type==='qr'&&!phoneMode){$('join-toggle').click();return;}
+    if (msg.type === 'seats') {
+      seats = msg;
+      if (phoneMode && msg.position && playerId) {
+        // The old bear was assigned to someone else while we were offline.
+        playerId = '';
+        editingSeat = false;
+        editSeat(false);
+      }
+      refreshSeats();
+      if (phoneMode && (msg.position || !joinRequest)) {
+        text($('join-error'),'');
+        $('join-button').disabled = false;
+      }
+      return;
+    }
     if (msg.type === 'error') {
+      roomPending = false;
       if (phoneMode) {
         if (!online || !playerId) {
           joinRequest = null;
@@ -136,6 +214,7 @@ function connect() {
           remember({});
           if (editingSeat) editSeat(false);
         }
+        refreshSeats();
         $('join-button').disabled = false;
         text($('join-error'), msg.error);
       } else statusText = msg.error;
@@ -143,10 +222,16 @@ function connect() {
     } else if (msg.type === 'joined') {
       online = true;
       statusText = '';
+      roomPending = false;
       matchCode = msg.code;
       if (phoneMode) {
+        seats = null;
         playerId = msg.id;
-        remember({ ...saved, code: msg.code, key: msg.key });
+        $('code-input').value = msg.code;
+        $('leave-queue').hidden = true;
+        $('join-button').hidden = false;
+        for (const group of $('join-form').querySelectorAll('fieldset')) group.hidden = false;
+        remember({ ...saved, ...look, code: msg.code, key: msg.key });
         joinRequest = { type: 'join', ...saved };
         $('join-button').disabled = false;
         text($('join-error'), '');
@@ -156,7 +241,9 @@ function connect() {
       }
     } else if (msg.type === 'configured') {
       editSeat(false);
-    } else if (msg.type === 'state') {
+    } else if (msg.type === 'frame') {
+      msg.state = decodeFrame(msg);
+      if (msg.state.phase === 'result' && remote.phase !== 'result') resultAt = performance.now();
       if (remote.phase !== msg.state.phase || remote.time > msg.state.time) {
         if (msg.state.phase === 'playing' || msg.state.phase === 'lobby') {
           roomPending = false;
@@ -177,27 +264,31 @@ function connect() {
         const impacts = remote.events.filter(e => e.id > lastEvent && (e.kind === 'hit' || e.kind === 'ko'));
         if (impacts.some(e => e.target === playerId)) vibrate([32, 30, 22]);
         else if (impacts.some(e => e.owner === playerId)) vibrate(16);
-        if (!isStanding(p)) localAim = null;
-        lastEvent = Math.max(lastEvent, remote.events.at(-1)?.id ?? 0);
+        if (!isStanding(p) || p.ice>remote.time || isSliding(p,remote.time) || isDucking(p,remote.time)) localAim = null;
+        lastEvent = Math.max(lastEvent, remote.events[remote.events.length-1]?.id ?? 0);
       }
-      updateInterface();
+      if (remote.phase !== 'playing' || !lastUI) updateInterface();
     }
   });
   current.addEventListener('close', e => {
     if (current !== socket) return;
     online = false;
+    localAim = null;
+    clearTimeout(aimTimer);
     roomPending = false;
     if (e.code === 4000 || e.code === 4001) {
       statusText = e.code === 4001 ? 'The TV room closed.' : 'This room is open in another tab.';
       if (phoneMode) {
         playerId = '';
-        remember({});
+        if (e.code === 4001) remember({});
         joinRequest = null;
+        seats = null;
         editSeat(false);
+        refreshSeats();
         text($('join-error'), statusText);
         $('join-button').disabled = false;
       }
-    } else if (!phoneMode || joinRequest) {
+    } else if (!phoneMode || joinRequest || seats || $('code-input').value.length===5) {
       statusText = 'Reconnecting to the TV room…';
       if (phoneMode && !playerId) {
         text($('join-error'), statusText);
@@ -212,7 +303,7 @@ function connect() {
 function cardMarkup(tool, index) {
   const item = TOOLS[tool];
   const icon = tool === 'snow' ? '<span class="bear-icon"></span>' :
-    '<img alt="" draggable="false" src="/arctic/assets/' + tool + '.webp">';
+    iconFor(tool);
   return '<button class="card" type="button" data-tool="' + tool + '" aria-pressed="false" title="' + item.hint + '">' +
     '<span class="card-icon">' + icon + '</span>' +
     '<span class="card-text"><strong>' + item.name + '</strong><small>' + item.move + '</small></span>' +
@@ -228,12 +319,20 @@ function colorMarkup(checked) {
 
 const cardRoot = phoneMode ? $('phone-cards') : $('tv-cards');
 cardRoot.innerHTML = tools.map(cardMarkup).join('');
-const cards = [...cardRoot.querySelectorAll('.card')];
+let cards = [...cardRoot.querySelectorAll('.card')];
 for (const button of cards) button.addEventListener('click', () => select(button.dataset.tool));
 function updateCards(match, p) {
+  if(p&&p.picks.some((k,i)=>tools[i+1]!==k)){
+    tools=['snow',...p.picks];
+    cardRoot.innerHTML=tools.map(cardMarkup).join('');
+    cards=[...cardRoot.querySelectorAll('.card')];
+    for(const b of cards)b.onclick=()=>select(b.dataset.tool);
+    currentPlayerView=null;
+    if(!tools.includes(selected))selected='snow';
+  }
   for (const [index, button] of cards.entries()) {
     const tool = button.dataset.tool;
-    const remaining = p && match.phase === 'playing' ? Math.max(0, p.next - match.time, p.ready[tool] - match.time) : 0;
+    const remaining = p && match.phase === 'playing' && match.time>=0 ? Math.max(0, p.next - match.time, p.ready[tool] - match.time) : 0;
     button.setAttribute('aria-pressed', String(tool === selected));
     button.disabled = Boolean(p && !isStanding(p) && match.phase === 'playing');
     button.classList.toggle('is-charging', remaining > 0);
@@ -250,21 +349,21 @@ function updateCards(match, p) {
 
 function score(team, match) {
   const bears = match.players.filter(p => p.team === team);
-  const total = standing(match, team);
+  const joining = match.phase === 'lobby';
+  const total = joining ? bears.filter(p=>!p.bot).length : standing(match, team);
   const number = $(team + '-number');
   text(number, total + '/' + bears.length);
-  number.setAttribute('aria-label', total + ' ' + fortName(team) + ' bears standing');
+  number.setAttribute('aria-label', total + ' ' + sideName(team) + (joining ? ' players joined' : ' bears standing'));
   const roster = $(team + '-roster');
   while (roster.children.length < bears.length) roster.append(document.createElement('span'));
   bears.forEach((p, i) => {
     const chip = roster.children[i];
     chip.style.setProperty('--bear-color', COLORS[p.color].hex);
-    chip.classList.toggle('out', !isStanding(p));
+    chip.classList.toggle('out', joining ? p.bot : !isStanding(p));
   });
 }
 function winnerTitle(match) {
-  if (match.winner === 'draw') return 'It’s a draw!';
-  return fortName(match.winner) + ' wins!';
+  return title(match);
 }
 function setAction(button, active) {
   button.hidden = !active;
@@ -272,7 +371,7 @@ function setAction(button, active) {
 }
 
 function setDuckButton(button, match, p) {
-  button.hidden = match.phase !== 'playing' || !isStanding(p);
+  button.hidden = match.phase !== 'playing' || !isStanding(p)||match.time<0;
   if (button.hidden) return;
   button.disabled = !canDuck(match, p) || (phoneMode && !online);
   const remaining = Math.ceil(p.duckReady - match.time);
@@ -283,11 +382,15 @@ function phoneStatus(match, p, incoming) {
   if (!online) return 'Reconnecting…';
   if (match.phase === 'lobby') return 'Waiting for the TV to start';
   if (match.phase === 'result') return winnerTitle(match);
+  if (match.time<0) return 'Get ready • '+Math.ceil(-match.time);
   if (!isStanding(p)) return 'Knocked out';
+  if(p.ice>match.time)return 'Frozen! '+Math.ceil(p.ice-match.time)+'s';
+  if(p.buff&&!localAim)return loot[p.buff]+' • '+Math.ceil(p.bonus-match.time)+'s';
+  if (isSliding(p,match.time)) return match.time-p.hitAt < 1.1 ? 'Splash!' : 'Climbing back…';
   if (isDucking(p, match.time)) return 'Taking cover';
   if (incoming) return 'Incoming! Duck!';
   if (!localAim) {
-    const hit = match.events.findLast(e => (e.kind === 'hit' || e.kind === 'ko') && (e.target === p.id || e.owner === p.id));
+    const hit = match.events.slice().reverse().find(e => (e.kind === 'hit' || e.kind === 'ko') && (e.target === p.id || e.owner === p.id));
     if (hit && match.time - hit.at < .63) {
       if (hit.target === p.id) return 'You took ' + hit.amount + ' damage';
       return hit.kind === 'ko' ? 'Knockout!' : 'Hit! −' + hit.amount + ' HP';
@@ -297,7 +400,11 @@ function phoneStatus(match, p, incoming) {
   const cooldown = Math.max(p.next,p.ready[selected]) - match.time;
   if (cooldown > 0) return 'Charging · ' + Math.ceil(cooldown) + 's';
   if (localAim) {
-    const { target } = aimPreview(match, p, selected, localAim);
+    const { target, end, objective } = aimPreview(match, p, selected, localAim);
+    if(objective)return 'Target lined up!';
+    if (!target && selected==='snow' && (p.team==='west' ? end.x<1100 : end.x>340)) {
+      return localAim.power<.94 ? 'Pull farther back' : 'Pull down for more height';
+    }
     return target ? COLORS[target.color].name + ' lined up!' : 'Release to launch';
   }
   return TOOLS[selected].move + ' ready';
@@ -307,18 +414,26 @@ function updateInterface() {
   const match = game();
   const p = player();
   showMap(match.map);
+  refreshParty(match,p);
   const active = match.phase === 'playing' && isStanding(p) ? activeTool(match,p.id) : null;
-  updateCards(match, p);
+  if (phoneMode || soloMode || match.phase !== 'playing') updateCards(match, p);
   if (phoneMode) {
     $('join-panel').hidden = Boolean(p) && !editingSeat;
     $('phone').hidden = !p || editingSeat;
     if (!p || editingSeat) {
-      const taken = new Set(p && online ? match.players.filter(other => !other.bot && other.id !== p?.id).map(other => other.color) : []);
-      for (const radio of $('color-options').querySelectorAll('input')) radio.disabled = taken.has(radio.value);
+      if (editingSeat && p) {
+        const others = match.players.filter(other=>!other.bot && other.id!==p.id);
+        for (const radio of $('color-options').querySelectorAll('input')) radio.disabled = others.some(o=>o.color===radio.value);
+        for (const radio of $('join-form').querySelectorAll('input[name=team]')) radio.disabled = others.filter(o=>o.team===radio.value).length===4;
+        text($('availability'),'');
+      }
       return;
     }
-    text($('phone-team'), fortName(p.team).toUpperCase());
-    text($('phone-player'), playerLabel(p) + ' · ' + COLORS[p.color].name + ' · LEVEL ' + (p.slot + 1));
+    $('phone').classList.toggle('joystick',joystick);
+    $('view-button').setAttribute('aria-pressed',String(joystick));
+    text($('view-button'),joystick ? 'Full game' : 'Joystick');
+    text($('phone-team'), sideName(p.team).toUpperCase());
+    text($('phone-player'), (p.nick||playerLabel(p)) + ' · ' + COLORS[p.color].name + ' · LEVEL ' + (p.slot + 1));
     $('edit-preferences').hidden = match.phase !== 'lobby' || !online;
     if (currentPlayerView !== p.color) {
       $('phone').style.setProperty('--bear-color', COLORS[p.color].hex);
@@ -330,7 +445,8 @@ function updateInterface() {
     $('phone-clock').classList.toggle('overtime', overtime);
     text($('phone-hp'), p.hp + ' HP');
     $('phone-meter').setAttribute('aria-valuenow', String(p.hp));
-    const ratio = p.hp / BEAR_HP;
+    $('phone-meter').setAttribute('aria-valuemax',String(p.maxHP));
+    const ratio = p.hp / p.maxHP;
     $('phone-meter').firstElementChild.style.width = ratio * 100 + '%';
     $('phone-health').classList.toggle('warning', ratio <= 2/3);
     $('phone-health').classList.toggle('critical', ratio <= 1/3);
@@ -341,8 +457,11 @@ function updateInterface() {
     $('phone-duck').classList.toggle('incoming', incoming);
     setDuckButton($('phone-duck'), match, p);
     setAction($('phone-action'), active && online);
-    text($('touch-copy'), match.phase === 'playing' ? (isStanding(p) ? 'Drag back, then release' : standing(match,p.team) + ' teammates still standing. Watch the TV.') :
-      match.phase === 'lobby' ? 'Look up at the TV. You’re in!' : 'The TV can start a new round.');
+    $('stick').style.setProperty('--pull-x', (localAim ? -direction(p.team)*localAim.power*48 : 0)+'px');
+    $('stick').style.setProperty('--pull-y', (localAim ? (localAim.lift-.24)*54 : 0)+'px');
+    const hint = joystick ? 'Aim with your circle on TV' : (p.team === 'west' ? '↙ Pull left & down' : 'Pull right & down ↘') + ' · Release to fire';
+    text($('touch-copy'), match.phase === 'playing' ? (isStanding(p) ? hint : 'Watch your team') :
+      match.phase === 'lobby' ? (joystick ? 'Your aim circle will appear on TV' : 'Only you see your dotted line') : 'Waiting for the next round');
     $('touch-copy').hidden = Boolean(active);
   } else {
     score('west', match);
@@ -352,8 +471,17 @@ function updateInterface() {
     text($('clock-label'), overtime ? 'OVERTIME' : 'TIME LEFT');
     text($('clock'), clock(match.time, overtime));
     $('lobby').hidden = match.phase !== 'lobby';
-    $('result').hidden = match.phase !== 'result';
+    $('result').hidden = match.phase !== 'result' || performance.now() - resultAt < 1900;
+    $('site').classList.toggle('watching', !soloMode && match.phase === 'playing');
+    $('signal').hidden = soloMode || match.phase !== 'playing' || (online && performance.now()-remoteAt < 1200);
+    $('site').dataset.phase = match.phase;
+    $('site').classList.toggle('solo',soloMode);
     $('invite').hidden = soloMode;
+    $('join-toggle').hidden = soloMode || match.phase === 'lobby';
+    if (match.phase==='lobby' || soloMode) {
+      $('site').classList.remove('show-qr');
+      text($('join-toggle'),'Join / Rejoin');
+    }
     $('exit-round').hidden = match.phase !== 'playing';
     setAction($('tv-action'), active);
     setDuckButton($('tv-duck'), match, p);
@@ -368,34 +496,53 @@ function updateInterface() {
     }
     text($('control-legend'), soloMode ? 'Arrow keys aim · Enter fires · D ducks · 1–4 select · Space splits / slams' : 'Scan the QR code · Up to 4 players per team');
     const participants = remote.players.filter(p => p.connected && !p.bot);
-    const west = participants.filter(p => p.team === 'west').length;
-    const east = participants.length - west;
-    const note = participants.length ? west + ' West · ' + east + ' East · AI fills open spots' : 'Scan the QR code to choose a side and color.';
+    const votes=participants.filter(q=>q.vote).length;
+    const note = participants.length ? participants.filter(q=>q.readyUp).length+' ready • '+votes+' votes • '+(participants.length===8?'Full room':'AI fills open spots') : 'Scan the QR code to choose a side and color.';
     const startable = online && participants.length > 0;
-    text($('lobby-note'), statusText || note);
+    const waiting = seats?.waiting ? ' · '+seats.waiting+' waiting' : '';
+    text($('party-count'), 'TV PARTY · '+participants.length+' / 8'+waiting);
+    text($('lobby-note'),statusText || (!online ? 'Connecting to the TV room…' : note));
     $('start-team').disabled = !startable || roomPending;
     $('rematch').disabled = !soloMode && (!startable || roomPending);
     text($('arena-caption'), soloMode ? (match.phase === 'playing' && !isStanding(p) ? 'KNOCKED OUT · WATCH YOUR TEAM' : 'SOLO · ' + COLORS[p.color].name.toUpperCase() + ' · ' + p.team.toUpperCase()) : match.phase === 'lobby' ? 'TV LOBBY · ' + participants.length + ' / 8 PHONES' :
-      match.phase === 'playing' ? 'TV MATCH · ' + participants.length + ' HUMAN + ' + (8 - participants.length) + ' AI' : 'ROUND OVER');
+      match.phase === 'playing' ? 'TV MATCH · ' + participants.length + (participants.length===1 ? ' PLAYER + ' : ' PLAYERS + ') + (8 - participants.length) + ' AI'+waiting : 'ROUND OVER');
     if (match.phase === 'result') {
       text($('result-title'), winnerTitle(match));
-      text($('result-score'), standing(match,'west') + ' West · ' + standing(match,'east') + ' East still standing');
+      if(!['solo8','cup','boss','survival'].includes(match.mode))text($('result-score'), standing(match,'west') + ' West · ' + standing(match,'east') + ' East still standing');
     }
   }
+}
+
+function sendAim() {
+  clearTimeout(aimTimer);
+  if (!localAim || !online) return;
+  lastAimSent = performance.now();
+  // Private aiming needs just one windup signal until the player releases.
+  send({ type: 'aim', tool: selected, ring: joystick,
+    ...(joystick ? {power:localAim.power,lift:localAim.lift} : {power:.7,lift:.27}) });
 }
 
 function updateAim(aim, force = false) {
   const match = game();
   const p = player();
-  if (!isStanding(p) || match.phase !== 'playing' || isDucking(p, match.time)) return;
-  localAim = aim;
-  if (phoneMode) {
-    const now = performance.now();
-    if (force || now >= nextAimSend) {
-      send(aim ? { type: 'aim', tool: selected, ...aim } : { type: 'aim', clear: true });
-      nextAimSend = now + 28;
-    }
-  } else setAim(match, p, selected, aim);
+  if (!aim) {
+    localAim = null;
+    clearTimeout(aimTimer);
+    if (phoneMode) send({type:'aim', clear:true});
+    else setAim(match,p,selected,null);
+    return;
+  }
+  if (!isStanding(p) || match.time<0 || p.ice>match.time || match.phase !== 'playing' || isDucking(p, match.time) || isSliding(p, match.time)) return;
+  const first = !localAim;
+  localAim = { ...aim, tool:selected, since: first ? match.time : localAim.since };
+  if (!phoneMode) setAim(match,p,selected,localAim);
+  else if (first || force) sendAim();
+  else if (joystick) {
+    const wait = lastAimSent + 48 - performance.now();
+    clearTimeout(aimTimer);
+    if (wait <= 0) sendAim();
+    else aimTimer = setTimeout(sendAim,wait);
+  }
 }
 
 function release(aim) {
@@ -416,7 +563,7 @@ function takeCover() {
   const match = game();
   const p = player();
   if (!canDuck(match,p)) return;
-  localAim = null;
+  updateAim(null,true);
   if (phoneMode) send({ type: 'duck' });
   else duck(solo,p);
   updateInterface();
@@ -426,11 +573,12 @@ function gesture(surface, aimArea = surface) {
   function aimFrom(event) {
     const dx = (drag.x - event.clientX) * direction(player()?.team || 'west');
     const dy = event.clientY - drag.y;
-    const range = phoneMode ? Math.min(143,Math.max(83,aimArea.clientWidth * .26)) : 135;
+    const range = phoneMode ? Math.min(133,Math.max(83,aimArea.clientWidth * .26),Math.max(80,aimArea.clientHeight * .48)) : 135;
     return readPull(Math.hypot(Math.max(0,dx),Math.max(0,dy)*.55)/range, .24 + dy / range);
   }
   surface.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || drag || event.target.closest('button') || game().phase !== 'playing' || !isStanding(player()) || (phoneMode && !online)) return;
+    if (event.button !== 0 || drag || event.target.closest('button,select,input,a') || game().phase !== 'playing' || !isStanding(player()) || (phoneMode && !online)) return;
+    if (isSliding(player(),game().time) && !activeTool(game(),player().id)) return;
     event.preventDefault();
     surface.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, tick: 0 };
@@ -449,7 +597,7 @@ function gesture(surface, aimArea = surface) {
     const distance = Math.hypot(event.clientX-drag.x,event.clientY-drag.y);
     drag = null;
     if (distance < 10) activate();
-    else if (aim.power >= .09) release(aim);
+    else if (localAim && aim.power >= .09) release(aim);
     updateAim(null, true);
   });
   function cancel(event) {
@@ -463,7 +611,9 @@ function gesture(surface, aimArea = surface) {
 
 function startSolo() {
   soloMode = true;
-  solo = createMatch(soloPlayers, true, soloMap ?? remote.map);
+  Object.assign(soloPlayers[0],look);
+  const keep=solo.phase==='result'&&solo.mode==='cup'&&!seriesDone(solo);
+  solo = createMatch(soloPlayers, true, soloMap ?? remote.map,{...soloOptions,countdown:true,score:keep?solo.score:[0,0]});
   selected = 'snow';
   localAim = null;
   updateInterface();
@@ -519,6 +669,7 @@ function editSeat(editing) {
   updateInterface();
 }
 
+const refreshParty=setup({phone:phoneMode,game,player,send,solo:()=>soloMode,update:updateInterface});
 if (phoneMode) {
   $('site').hidden = true;
   $('mobile').hidden = false;
@@ -527,29 +678,47 @@ if (phoneMode) {
   $('cancel-preferences').addEventListener('click', () => editSeat(false));
   const codeInput = $('code-input');
   codeInput.value = (query.get('join') || saved.code || '').toUpperCase();
+  codeInput.addEventListener('input',()=>{
+    text($('join-error'),'');
+    watchCode();
+  });
+  $('leave-queue').addEventListener('click',()=>{
+    send({type:'cancel'});
+    joinRequest = null;
+    seats = null;
+    remember({});
+    watchCode();
+  });
   if (codeInput.value && codeInput.value === saved.code && saved.key) {
     joinRequest = { type: 'join', ...saved };
     $('join-button').disabled = true;
     text($('join-error'),'Reconnecting…');
     connect();
-  }
+  } else watchCode();
   $('join-form').addEventListener('submit', event => {
     event.preventDefault();
     const { team, color } = Object.fromEntries(new FormData(event.currentTarget));
     if (editingSeat) {
-      if (send({ type: 'preferences', team, color })) $('join-button').disabled = true;
+      if (send({ type: 'preferences', team, color, ...look })) $('join-button').disabled = true;
       else text($('join-error'), 'Reconnect to the TV before changing your seat.');
       return;
     }
+    if (seats?.position) return;
     const code = codeInput.value.trim().toUpperCase();
     if (!/^[A-Z2-9]{5}$/.test(code)) {
       text($('join-error'),'Enter the five characters shown on the TV.');
       return;
     }
-    joinRequest = { type: 'join', code, key: code === saved.code ? saved.key : undefined, team, color };
+    joinRequest = { type: 'join', code, key: code === saved.code ? saved.key : undefined, team, color, ...look };
     $('join-button').disabled = true;
     text($('join-error'), 'Joining…');
     if (!send(joinRequest)) connect();
+  });
+  $('view-button').addEventListener('click', () => {
+    joystick = !joystick;
+    if (localAim) sendAim();
+    try { localStorage.setItem('frost-view',joystick ? 'joystick' : 'full'); } catch {}
+    updateInterface();
   });
   gesture($('phone'), $('touch-zone'));
   $('phone-action').addEventListener('click', activate);
@@ -579,6 +748,10 @@ if (phoneMode) {
       soloMode = true;
       updateInterface();
     } else pickSoloMap();
+  });
+  $('join-toggle').addEventListener('click',()=>{
+    const open = $('site').classList.toggle('show-qr');
+    text($('join-toggle'), open ? 'Close QR' : 'Join / Rejoin');
   });
   $('start-team').addEventListener('click', () => roomAction('start'));
   $('rematch').addEventListener('click', () => soloMode ? startSolo() : roomAction('start'));
@@ -614,6 +787,7 @@ if (phoneMode) {
   gesture($('battle'));
   window.addEventListener('keydown', event => {
     if (!soloMode || solo.phase !== 'playing' || $('help').open || !isStanding(player())) return;
+    if(document.querySelector('dialog[open]'))return;
     if (event.code === 'KeyD' && !event.repeat) {
       event.preventDefault();
       takeCover();
@@ -623,13 +797,13 @@ if (phoneMode) {
     const offset = { ArrowLeft: [-.055, 0], ArrowRight: [.055, 0], ArrowUp: [0, .055], ArrowDown: [0, -.055] }[event.key];
     if (offset) {
       event.preventDefault();
-      const aim = localAim || { power: .74, lift: .23 };
+      const aim = localAim || { power: .95, lift: .47 };
       updateAim(readPull(aim.power + offset[0], aim.lift + offset[1]));
     }
     if (event.target.closest?.('button,input') || event.repeat) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      release(localAim || { power: .74, lift: .23 });
+      release(localAim || { power: .95, lift: .47 });
       updateAim(null, true);
     } else if (event.code === 'Space') {
       event.preventDefault();
@@ -642,26 +816,61 @@ if (phoneMode) {
 let previous = performance.now();
 let remaining = 0;
 let lastUI = 0;
+let lastPaint = 0;
+let drawInterval = 0;
+let slowFrames = 0;
+let lastFrameTime = 0;
+// Some TV browsers resume with a stale open connection after going to sleep.
+setInterval(() => {
+  if (online && remote.phase === 'playing' && performance.now() - remoteAt > 4000) {
+    const old = socket;
+    online = false;
+    localAim = null;
+    socket = null;
+    old?.close();
+    connect();
+  }
+},1000);
 function frame(now) {
+  requestAnimationFrame(frame);
+  if (document.hidden) return;
+  const gap = now - lastFrameTime;
+  lastFrameTime = now;
+  if (gap > 25 && gap < 500) slowFrames++;
+  else slowFrames = Math.max(0,slowFrames-1);
+  if (slowFrames > 12) drawInterval = 25;
+  const interval = game().phase === 'lobby' ? 60 : game().phase==='result'?42:drawInterval;
+  if (now - lastPaint < interval) return;
+  const elapsed = now - lastPaint;
+  lastPaint = now;
   if (!phoneMode && soloMode && solo.phase === 'playing') {
     remaining += Math.min(100, now - previous) / 1000;
     while (remaining >= STEP && solo.phase === 'playing') {
       advance(solo);
+      if (solo.phase === 'result') resultAt = now;
+      if (isSliding(player(),solo.time)) localAim = null;
       remaining -= STEP;
     }
   } else remaining = 0;
   previous = now;
+  observe(game());
   if (now - lastUI > 90) {
     updateInterface();
     lastUI = now;
   }
+  // Keep a steady clock between network packets, correcting small timing variations gradually.
+  const delta = remote.time - playClock;
+  if (remote.phase !== 'playing' || Math.abs(delta) > .15) playClock = remote.time;
+  else playClock = Math.min(remote.time+.09,playClock + elapsed/1000 + Math.max(-.003,Math.min(.003,delta*.08)));
+  const extra = soloMode ? remaining : Math.max(0, playClock-remote.time);
   if (phoneMode) {
-    if (!$('phone').hidden) drawController($('phone-canvas'), player(), remote, selected, localAim, now);
+    if ($('phone').hidden) return;
+    const canvas = $('phone-canvas');
+    if (joystick) drawController(canvas,player(),remote,selected,localAim,now);
+    else drawArena(canvas,remote,now,extra,playerId,localAim);
   } else {
-    const extrapolation = soloMode ? remaining : Math.min(.055, Math.max(0, (now - remoteAt)/1000));
-    drawArena($('battle'), game(), now, extrapolation);
+    drawArena($('battle'),game(),now,extra,soloMode ? 'local-player' : null,soloMode ? localAim : null);
   }
-  requestAnimationFrame(frame);
 }
 updateInterface();
 requestAnimationFrame(frame);
