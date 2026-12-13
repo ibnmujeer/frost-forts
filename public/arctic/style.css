@@ -584,3 +584,12 @@ body{min-width:0}
   .hosted .join form fieldset{margin:10px 0}
   .hosted .join .color-options span{gap:4px;padding:6px}
 }
+
+/* Preserve the proportions of the three original 16:9 paintings, including the moon. */
+.wide-sky .site .arena,.wide-sky .phone:not(.joystick) .phone-stage{background-size:100% auto;background-position:center 42%}
+@media(min-width:741px){
+  .wide-sky .site.watching .arena{background-position:top center;background-size:103% auto}
+}
+@media(max-width:740px){
+  .wide-sky .site[data-phase=lobby] .arena{background-position:top center}
+}

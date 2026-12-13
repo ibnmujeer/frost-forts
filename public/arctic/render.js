@@ -1,14 +1,103 @@
-import { animals, themes, display, coop, reactions, weather } from './catalog.js';
-import { objective } from './physics.js';
+import { animals, themes, display, coop, weather } from './catalog.js';
+import { objective, bearTarget } from './physics.js';
 import { WIDTH, HEIGHT, RECOVERY, SPLASH_AT, isSliding, BEAR_HP, MAPS, TOOLS, COLORS, COLOR_KEYS, aimPreview, direction, isDucking, isStanding, station, shotGeometry, playerLabel } from './physics.js';
 
 const SHOT_COLORS = { snow: '#d8f7ff', penguin: '#e4cbff', seal: '#97ffde', walrus: '#ffca83' };
 const POSES = ['idle', 'scoop', 'windup', 'throw', 'recoil'];
 const resultTimestamps = new WeakMap();
 const sprites = {};
-for (const name of ['expressions','bear-red', 'bear-climb', 'bear-moves', 'bear-knockout', 'penguin', 'seal', 'walrus', 'penguin-slide', 'seal-bounce', 'walrus-dive', 'cannon-barrel', 'beluga', 'orca', 'puffin', 'fish-shoal']) {
+const painted = ['cliff','impacts','props','terrain','trimmings','stickers'];
+for (const name of ['expressions','bear-red', 'bear-climb', 'bear-moves', 'bear-knockout', 'penguin', 'seal', 'walrus', 'penguin-slide', 'seal-bounce', 'walrus-dive', 'cannon-barrel', 'beluga', 'orca', 'puffin', 'fish-shoal', ...painted]) {
   sprites[name] = new Image();
   sprites[name].src = '/arctic/assets/' + name + (['expressions','bear-climb'].includes(name) ? '.png' : '.webp');
+}
+
+// Pixel bounds on the original transparent sheets, excluding neighboring frames.
+const tiles = {};
+function atlas(sheet, names, boxes) {
+  names.split(' ').forEach((key,i) => {
+    const [left,top,right,bottom] = boxes[i];
+    tiles[key] = [sprites[sheet],left,top,right-left,bottom-top];
+  });
+}
+atlas('props','snowball goldBall iceTrail starTrail wake powder wave flake shield frozen star heart buoy sled supply broken',[
+  [21,26,298,292],[325,17,602,289],[631,84,939,239],[943,70,1253,234],
+  [1,380,312,561],[315,384,624,556],[625,331,942,580],[962,304,1245,601],
+  [6,620,309,918],[321,615,616,907],[631,619,927,903],[948,638,1245,902],
+  [5,939,309,1239],[310,978,629,1204],[661,921,901,1246],[935,984,1250,1210]
+]);
+atlas('impacts','snow0 snow1 snow2 snow3 splash0 splash1 splash2 splash3 shards0 shards1 shards2 shards3 slam0 slam1 slam2 slam3',[
+  [53,99,269,273],[287,12,625,303],[632,37,947,293],[960,87,1217,269],
+  [48,440,253,588],[281,332,630,601],[633,371,942,596],[944,471,1243,606],
+  [46,694,260,898],[285,629,616,918],[617,627,934,919],[967,685,1215,888],
+  [27,1038,260,1223],[278,939,625,1228],[626,976,948,1226],[951,1015,1220,1225]
+]);
+
+// Downsample each painted frame once per display size, never filter full atlases per tick.
+const frames=new Map();
+function cachedFrame(key,image,sx,sy,sw,sh,span){
+  const size=span<=32?32:span<=96?96:span<=192?192:448;
+  const id=key+'-'+size;
+  let frame=frames.get(id);
+  if(frame)return frame;
+  const ratio=Math.min(1,size/Math.max(sw,sh));
+  frame=document.createElement('canvas');
+  frame.width=Math.ceil(sw*ratio);
+  frame.height=Math.ceil(sh*ratio);
+  const ctx=frame.getContext('2d');
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(image,sx,sy,sw,sh,0,0,frame.width,frame.height);
+  frames.set(id,frame);
+  return frame;
+}
+
+function stamp(ctx,key,x,y,width,height,flip=false,opacity=1){
+  const [image,sx,sy,sw,sh]=tiles[key];
+  if(!image.naturalWidth||opacity<=0)return;
+  const h=height??width*sh/sw;
+  ctx.save();
+  ctx.globalAlpha*=Math.min(1,opacity);
+  ctx.translate(x,y);
+  if(flip)ctx.scale(-1,1);
+  const frame=cachedFrame(key,image,sx,sy,sw,sh,Math.max(width,h));
+  ctx.drawImage(frame,-width/2,-h/2,width,h);
+  ctx.restore();
+}
+
+// Use unmodified illustrated frames, with the waterline anchored at the bottom.
+export function burst(ctx,series,t,x,y,size){
+  if(t<0||t>=1)return;
+  const frame=t<.12?0:t<.4?1:t<.68?2:3;
+  const width=size*(frame===0?.44+t*3:.83+.43*t);
+  const key=series+frame;
+  const h=width*tiles[key][4]/tiles[key][3];
+  const grounded=series==='splash'||series==='slam';
+  stamp(ctx,key,x,y-(grounded?h*.39:t*16),width,h,false,(1-t)*3);
+}
+atlas('terrain','shelf candy ship village bridge crystal summit floe swell volcano',[
+  [3,97,506,265],[519,42,1016,274],[17,319,505,600],[517,318,1022,599],
+  [5,651,506,902],[558,623,976,913],[19,918,491,1210],[516,1000,1021,1164],
+  [3,1250,507,1518],[536,1229,1004,1520]
+]);
+atlas('trimmings','crown shades cape tuft wheel goldWheel mitten bolt twinkle steam lights wind pow droplets flash confetti',[
+  [19,21,313,297],[320,103,620,232],[620,38,936,310],[940,48,1253,293],
+  [13,325,308,624],[316,318,621,626],[622,320,916,631],[989,322,1212,623],
+  [19,640,287,903],[312,657,619,894],[620,634,939,921],[941,652,1252,902],
+  [1,935,313,1231],[340,952,580,1216],[622,937,928,1230],[944,938,1254,1226]
+]);
+atlas('stickers','rasp tongue bye love dance laugh jump nervous cold',[
+  [0,20,418,408],[424,24,815,406],[818,8,1254,408],
+  [0,412,416,832],[417,409,814,832],[815,427,1254,824],
+  [0,840,417,1254],[422,842,809,1254],[810,833,1254,1254]
+]);
+
+export function paintIcon(canvas,key){
+  const ctx=canvas.getContext('2d');
+  const [image,,,width,height]=tiles[key];
+  const scale=.95*Math.min(canvas.width/width,canvas.height/height);
+  const draw=()=>stamp(ctx,key,canvas.width/2,canvas.height/2,width*scale,height*scale);
+  if(image.naturalWidth)draw();
+  else image.addEventListener('load',draw,{once:true});
 }
 
 // Build a small costume atlas once at load. Preserve all outlines, fur and fabric highlights.
@@ -53,19 +142,13 @@ export function bearIcon(color) {
   return COLOR_KEYS.indexOf(color) / (COLOR_KEYS.length - 1) * 100 + '% 0%';
 }
 
-function path(ctx, points, fill, stroke, width = 1) {
+// The only rings in the arena are the player's targeting controls.
+function aimRing(ctx,x,y,r,color,width){
   ctx.beginPath();
-  points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  ctx.closePath();
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
-}
-
-function ellipse(ctx, x, y, rx, ry, fill, stroke, width = 1) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+  ctx.ellipse(x,y,r,r,0,0,Math.PI*2);
+  ctx.strokeStyle=color;
+  ctx.lineWidth=width;
+  ctx.stroke();
 }
 
 function rounded(ctx, x, y, w, h, r, fill, line, weight = 1) {
@@ -88,13 +171,8 @@ function art(ctx, key, x, y, height, flip = false) {
   ctx.restore();
 }
 
-function snowball(ctx, x, y, radius) {
-  const glow = ctx.createRadialGradient(x - radius * .35, y - radius * .45, 1, x, y, radius);
-  glow.addColorStop(0, '#fff');
-  glow.addColorStop(.57, '#f0fbff');
-  glow.addColorStop(1, '#91d3ed');
-  ellipse(ctx, x, y, radius, radius * .98, glow, '#d3f4ff', 1.5);
-  ellipse(ctx, x + radius * .36, y + radius * .31, radius * .16, radius * .11, '#8ec9e84f');
+function snowball(ctx,x,y,radius){
+  stamp(ctx,'snowball',x,y,radius*2.15);
 }
 
 function bearArt(ctx, player, pose, x, y, height, flip) {
@@ -110,31 +188,17 @@ function bearArt(ctx, player, pose, x, y, height, flip) {
   ctx.restore();
 }
 
-function cannon(ctx, x, y, scale, flip, tint, angle, recoil) {
+function cannon(ctx, x, y, scale, flip, gear, angle, recoil) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(flip ? -scale : scale, scale);
-  path(ctx, [[-17,18],[-10,0],[11,1],[20,17]], '#a46b52', '#263b53', 2);
   ctx.save();
   ctx.rotate(angle - .13 * recoil);
   ctx.translate(-10 * recoil, 0);
   const barrel = sprites['cannon-barrel'];
   if (barrel.naturalWidth) ctx.drawImage(barrel,-16,-16,55,32);
-  else rounded(ctx,-16,-11,55,22,7,'#6babcb','#152f49',2.5);
-  ellipse(ctx,-8,3,3,3,tint,'#152f49',1);
   ctx.restore();
-  ellipse(ctx,-7,13,9,9,'#bd8056','#263b53',2.4);
-  ellipse(ctx,-7,13,3,3,'#ffda94','#684555',1);
-  ctx.restore();
-}
-
-function drawLedge(ctx, { x, y }, dir) {
-  ctx.save();
-  ctx.translate(x,y);
-  ctx.scale(dir,1);
-  path(ctx, [[-50,2],[32,2],[25,12],[-3,17],[-14,22],[-20,14],[-40,13]], '#4389b4', '#264f72', 2);
-  path(ctx, [[-50,2],[-41,-6],[22,-6],[33,1],[24,6],[-35,7]], '#d9f7ff', '#6eafcf', 1.4);
-  path(ctx, [[-37,7],[-9,8],[-18,16],[-27,15]], '#67bbde');
+  stamp(ctx,gear==='gold'?'goldWheel':'wheel',-6,10,26);
   ctx.restore();
 }
 
@@ -172,7 +236,7 @@ function downedBear(ctx, player, x, y, size, dir, time) {
       const turn = age*5 + i*2.09;
       const sx = size*.18 + Math.cos(turn)*size*.23;
       const sy = -size*.52 + Math.sin(turn)*size*.07;
-      path(ctx,[[sx-4,sy],[sx-1,sy-1],[sx,sy-4],[sx+1,sy-1],[sx+4,sy],[sx+1,sy+1],[sx,sy+4],[sx-1,sy+1]],'#ffdc86');
+      stamp(ctx,'star',sx,sy,12);
     }
   }
   ctx.restore();
@@ -192,12 +256,16 @@ function bearBadge(ctx, p, x, y, tint, mine) {
   rounded(ctx,x-26,y+10,52*ratio,6,3,ratio > .66 ? '#60ff9f' : ratio > .33 ? '#ffd444' : '#ff4058');
 }
 
+// The original panoramic paintings include a foreground shelf below the stairs.
+function waterEntry(player){
+  return (MAPS[player.map].base?427:478)+player.slot*26;
+}
+
 function slide(ctx, p, age) {
   const levels = MAPS[p.map].stations;
   const startX=levels[p.slot][0],startY=station(p).y;
-  const finish = 379 + p.slot*30;
+  const finish = waterEntry(p);
   const water = 598 + p.slot*9;
-  const tint = COLORS[p.color].hex;
   const dir = direction(p.team);
   ctx.save();
   if (dir < 0) { ctx.translate(WIDTH,0); ctx.scale(-1,1); }
@@ -215,23 +283,13 @@ function slide(ctx, p, age) {
         if (y <= by) { x = ax+36+(bx-ax)*Math.max(0,(y-ay)/(by-ay)); break; }
       }
     }
-    for (let i=1;i<6;i++) ellipse(ctx,x-i*8,y-i*(p.slot+1)*3,10-i,9-i,'#f4ffffd9');
+    stamp(ctx,'powder',x-36,y-9,76,38,true);
     ctx.translate(x,y-21);
     ctx.rotate(Math.sin(t*10)*.20 + u*.44);
     downedBear(ctx, { ...p, koAt: 0 }, 0, 21, 88, 1, age);
-    ellipse(ctx,0,-50,8,8,tint,'#0d2245',3);
   } else {
     const u = Math.min(1,(age-SPLASH_AT)/.57);
-    ctx.globalAlpha = 1-u;
-    ellipse(ctx,finish,water,22+u*64,5+u*10,null,'#ffffff',4);
-    ellipse(ctx,finish,water,15+u*40,3+u*4,'#67e4ff',tint,3);
-    for (let i=-5;i<=5;i++) {
-      const x = finish + i*(3+u*13);
-      const h = 58 + (i%2)*9 - Math.abs(i)*5;
-      const y = water - Math.sin(Math.PI*(.13+.87*u))*h;
-      ellipse(ctx,x,y,8-4*u,12-7*u,'#a1efff','#f8ffff',3);
-      ellipse(ctx,x+i*3,y-20,3,4,'#fff');
-    }
+    burst(ctx,'splash',u,finish,water,151);
   }
   ctx.restore();
 }
@@ -247,7 +305,7 @@ function climb(ctx, player, age) {
   const step = Math.min(hops-1, Math.floor(stride));
   const phase = stride-step;
   const point = i => {
-    if (i<0) return [379+player.slot*30,water+16];
+    if (i<0) return [waterEntry(player),water+16];
     if (i>player.slot) return [homeX-24,homeY];
     const [x,y] = levels[i];
     return [x+38,y+5];
@@ -266,9 +324,7 @@ function climb(ctx, player, age) {
     ctx.rect(0,0,WIDTH,water);
     ctx.clip();
   }
-  for (let i=0;i<3;i++) {
-    ellipse(ctx,x0+phase*(i*8-5),y0-phase*14+i*4,6*(1-phase),4*(1-phase),'#eefcff');
-  }
+  stamp(ctx,step?'powder':'droplets',x0,y0-phase*21,45,27,false,1-phase);
   climbingPose(ctx,player,x,y,size,frame);
   ctx.restore();
 }
@@ -310,8 +366,7 @@ function drawBear(ctx, p, time, matchTime, idle, mine, aim, hit,m) {
   const flinch = hit ? Math.sin(Math.PI*Math.min(1,Math.max(0,matchTime-hit.at)/.26)) : 0;
   const { pose, recoil, gun } = bearMotion(p, matchTime, mine ? aim : p.aim);
   const size = isDucking(p,matchTime) ? 62 : 84 + Math.sin(time * 3 + p.slot) * 1.4;
-  ellipse(ctx,x-dir*23,y,37,7,'#12284a');
-  ellipse(ctx,x-dir*23,y,34,5,tint);
+  if(p.suit==='hero')stamp(ctx,'cape',x-dir*56,y-size*.41+3*Math.sin(time*8),50,41,dir<0);
   const face=pose==='idle'?expression(p,m,matchTime,hit):-1;
   const poses=costumes.expressions;
   if(poses && face>=0){
@@ -320,7 +375,8 @@ function drawBear(ctx, p, time, matchTime, idle, mine, aim, hit,m) {
     ctx.drawImage(poses,tile*COLOR_KEYS.indexOf(p.color),tile*face,tile,tile,-size*.5,-size*.95,size,size);
     ctx.restore();
   }else bearArt(ctx,p,flinch > .3 ? 'recoil' : pose,x-dir*(24+7*recoil+flinch*10),y-flinch*6,size,dir<0);
-  if (gun) cannon(ctx,x+dir*3,y-22,1,dir<0,tint,shotGeometry(p,gun.tool,gun).angle,recoil);
+  costume(ctx,p,m,time,matchTime,hit,flinch>.3?'recoil':pose,size,flinch,recoil);
+  if (gun) cannon(ctx,x+dir*3,y-22,1,dir<0,p.gear,shotGeometry(p,gun.tool,gun).angle,recoil);
   if (!idle || !p.bot) bearBadge(ctx,p,x-dir*100,y-37,tint,mine);
 }
 
@@ -363,9 +419,9 @@ function drawAim(ctx, match, player, aim, ringOnly, occupied) {
   const n = target ? occupied.get(target.id) || 0 : 0;
   if (target) occupied.set(target.id,n+1);
   const r = target ? 40+10*n : 19;
-  ellipse(ctx,end.x,skyY(end.y),r,r,null,'#fff',12);
-  ellipse(ctx,end.x,skyY(end.y),r,r,null,ink,10);
-  ellipse(ctx,end.x,skyY(end.y),r,r,null,color,6);
+  aimRing(ctx,end.x,skyY(end.y),r,'#fff',12);
+  aimRing(ctx,end.x,skyY(end.y),r,ink,10);
+  aimRing(ctx,end.x,skyY(end.y),r,color,6);
 }
 
 function drawProjectile(ctx, p, time, extra) {
@@ -375,15 +431,13 @@ function drawProjectile(ctx, p, time, extra) {
   const x = p.x + p.vx * extra;
   const y = skyY(p.y + p.vy * extra);
   const flip = direction(p.team) < 0;
-  for (let i = 5; i > 0; i--) {
-    const distance = i * .023;
-    ctx.globalAlpha = .92 - i*.14;
-    const drift = Math.sin(time*14 + i*2) * i;
-    ellipse(ctx, x - p.vx * distance, y - p.vy * distance + drift, radius * (.55 - .063*i), radius * (.36 - .053*i), SHOT_COLORS[p.tool]||'#8fffea');
-  }
-  ctx.globalAlpha = 1;
-  if(p.gold)ellipse(ctx,x,y,radius+5,radius+5,'#ffd431','#fff3ab',4);
-  if (p.tool === 'snow') snowball(ctx, x, y, radius);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(Math.atan2(p.vy,p.vx));
+  const length=Math.min(138,Math.hypot(p.vx,p.vy)*.12);
+  stamp(ctx,p.gold?'starTrail':'iceTrail',-length*.51,0,length,radius*1.92,false,.88);
+  ctx.restore();
+  if (p.tool === 'snow') stamp(ctx,p.gold?'goldBall':'snowball',x,y,radius*2.15);
   else if(animals[p.tool])wild(ctx,p.tool,x,y,p.giant?94:62,flip);
   else {
     const bouncing = p.tool === 'seal' && p.bounceAt !== undefined && p.age - p.bounceAt < .3 && !p.slide;
@@ -412,38 +466,16 @@ function effect(ctx, e, age) {
   const palette = { snow: '#f1fbff', wood: '#f1b77c', ice: '#94dcff', clear: '#d1ffff', penguin: '#ffda84' };
   const fill = e.kind === 'split' ? SHOT_COLORS.penguin : e.kind === 'skip' ? SHOT_COLORS.seal : SHOT_COLORS[e.material] || palette[e.material] || '#effcff';
   ctx.save();
-  ctx.globalAlpha = 1 - t;
-  if (bearImpact) {
-    const burst = e.kind === 'ko' ? 47 : 34;
-    ellipse(ctx,e.x,e.y,7+t*burst,5+t*burst*.70,null,e.kind === 'ko' ? '#ffd590' : '#effaff',4*(1-t)+1);
-  }
-  if (e.kind === 'slam' || e.kind === 'skip') {
-    const spread = e.kind === 'slam' ? 122 : 46;
-    ellipse(ctx, e.x, e.y+2, 8 + t*spread, 4 + t*spread*.20, null, '#f8f1cc', 6*(1-t)+1);
-    ellipse(ctx, e.x, e.y+4, 4 + t*spread*.75, 3 + t*spread*.10, null, fill, 2);
-  }
-  if (e.kind === 'launch') {
-    const flare = 22 * Math.max(0, 1 - 3*t);
-    if (flare > 0) {
-      const rays = Array.from({length: 12}, (_,i) => {
-        const angle = i*Math.PI/6 + t;
-        const radius = i%2 ? flare*.45 : flare;
-        return [e.x + Math.cos(angle)*radius, e.y+Math.sin(angle)*radius];
-      });
-      path(ctx, rays, '#fff6c9', fill, 2.5);
-    }
-    ellipse(ctx, e.x, e.y, 6+29*t, 5+17*t, null, fill, 2.6);
-  }
-  const chunks = e.kind === 'slam' || e.kind === 'ko';
-  for (let i = 0; i < (chunks ? 10 : 6); i++) {
-    const phase = i * 2.39 + e.id * .17;
-    const travel = (chunks ? 18 : 10) + t * (22 + (i%4)*9);
-    const x = e.x + Math.cos(phase) * travel;
-    const y = e.y + Math.sin(phase) * travel + 17*t*t;
-    const size = (chunks ? 9 : 11) * (1-t*.55) + i%3;
-    if (chunks && i%2) path(ctx, [[x-size,y],[x,y-size],[x+size*.7,y-2],[x+size*.3,y+size],[x-3,y+size*.5]], fill, '#f2fbff', 1);
-    else ellipse(ctx, x, y, size, size*.83, fill, '#f1fbff99', 1.5);
-  }
+  const kind=e.kind;
+  if(kind==='skip')burst(ctx,'splash',t,e.x,e.y,92);
+  else if(kind==='slam'||kind==='ko')burst(ctx,'slam',t,e.x,e.y+22,kind==='ko'?146:214);
+  else if(kind==='crack'||kind==='split')burst(ctx,'shards',t,e.x,e.y,123);
+  else if(kind==='heal'||kind==='gift'||kind==='power'){
+    stamp(ctx,kind==='heal'?'heart':kind==='gift'?'confetti':'twinkle',e.x,e.y-t*40,54+t*30,null,false,2*(1-t));
+  }else if(kind==='launch'||kind==='drop'){
+    stamp(ctx,kind==='launch'?'flash':'pow',e.x,e.y,42+52*t,null,false,1-1.6*t);
+  }else if(kind!=='buoy')burst(ctx,'snow',t,e.x,e.y,bearImpact?108:81);
+  ctx.globalAlpha=Math.min(1,3*(1-t));
   const exclamation = { heal:'+'+e.amount, gift:'SURPRISE!',crack:'CRACK!',dash:'DASH!',split: 'TRIPLE!', skip: 'BOING!', slam: 'WHUMP!', hit: '−' + e.amount, ko: 'K.O.!' }[e.kind];
   if (exclamation) {
     ctx.font = 'italic 900 ' + (e.kind === 'slam' || e.kind === 'ko' ? 38 : 30) + 'px Barlow, sans-serif';
@@ -470,142 +502,52 @@ function fit(canvas, logicalWidth, logicalHeight) {
   return ctx;
 }
 
-// The stage is static. Paint one snowy mountainside once and mirror it on the far shore.
-let slope, slopeMap;
-function mountains(ctx, map) {
-  if (!slope || slopeMap !== map) {
-    slope = document.createElement('canvas');
-    slope.width = 440;
-    slope.height = 570;
-    slopeMap = map;
-    const c = slope.getContext('2d');
-    const levels = MAPS[map].stations.map(([x,y])=>[x+96,y]);
-    const [[base,baseY],[low,lowY],[high,highY],[top,topY]] = levels;
-    const [light, snow, ice, shade, rock, ink] = {
-      'glacier-bay': ['#ffffff','#c4f3ff','#7ccfe9','#4b8fc2','#346296','#193c66'],
-      'sunbreak-strait': ['#fffbed','#ffe1bb','#b6d5eb','#808ec0','#655a8e','#413960'],
-      'moonlit-fjord': ['#faf9ff','#cbd7ff','#a297f3','#7671c9','#464682','#2b2b62'],
-    }[map];
-    const peak = top-121, summit = topY-132;
-    c.lineJoin = 'round';
-    const facet = (pts, color, width=0) => path(c,pts,color,width && ink,width);
-    const ridge = [[-5,summit+103],[36,summit+68],[64,summit+78],[peak-8,summit+4],[peak+3,summit],
-      [peak+31,summit+34],[peak+41,summit+35],[top-41,topY-38],[top+13,topY-3],
-      [high+11,highY-11],[low+10,lowY-9],[base+19,baseY-1],[423,540],[399,551],[318,547],
-      [260,554],[176,545],[98,551],[-5,546]];
-    facet(ridge,ice,3);
-    facet([[-5,summit+106],[35,summit+69],[61,summit+80],[10,topY+18],[-5,topY+23]],snow);
-    facet([[peak,summit+5],[peak+42,summit+40],[top,topY],[high+10,highY],[low+9,lowY],[base+11,baseY],[263,522],[122,427],[peak+16,topY+5]],shade);
-    facet([[peak,summit+5],[peak-17,topY-14],[peak-5,topY-31],[peak+9,topY+23],[peak-6,topY+56],[peak-46,topY+93],[peak-74,topY+15],[peak-56,topY-58]],snow);
-    facet([[peak+17,summit+46],[top-39,topY-14],[top-66,topY-22],[top-32,highY-4],[peak+16,topY+6]],rock);
-    facet([[-5,topY+44],[peak-67,topY-11],[peak-77,topY+48],[peak-25,topY+18],[top-130,highY+5],[top-73,highY-2],[low-21,lowY+24],[base-20,baseY+13],[-5,533]],shade);
-    facet([[peak-74,summit+82],[peak-8,summit+4],[peak+3,summit],[peak+31,summit+34],[peak+41,summit+35],[top-51,topY-48],[peak+36,summit+58],[peak+29,summit+66],[peak+3,summit+29],[peak-13,summit+69],[peak-18,summit+52],[peak-58,topY-22],[peak-43,summit+67]],light);
-    facet([[peak+3,summit+3],[peak+39,summit+39],[peak+29,summit+43],[peak+34,summit+58],[peak+3,summit+28]],snow);
-    for (const [x,y] of levels.slice(1)) {
-      facet([[x-150,y+46],[x-101,y-17],[x-83,y-13],[x-28,y-1],[x+9,y],[x+29,y+48],[x+18,y+76],[x-35,y+72],[x-77,y+48]],ice);
-      facet([[x-138,y+58],[x-89,y+1],[x-95,y+23],[x-60,y+21],[x-121,y+64]],rock);
-      facet([[x-68,y+10],[x+14,y+1],[x+32,y+53],[x+8,y+38],[x-20,y+29]],shade);
-    }
-    // Deep drifts and a bright continuous chute just beyond the players' feet.
-    for (const [x,y] of [...levels].reverse()) {
-      const bottom = x===base;
-      const [nx,ny] = bottom ? [422,542] : levels[levels.findIndex(pair=>pair[0]===x)-1];
-      c.beginPath();
-      c.moveTo(x-126,y+14);
-      c.quadraticCurveTo(x-84,y-18,x-39,y-8);
-      c.bezierCurveTo(x+21,y-13,x+19,y-9,x+33,y+13);
-      c.lineTo(nx+24,ny-6);
-      c.lineTo(nx,ny+4);
-      c.lineTo(x+6,y+18);
-      c.quadraticCurveTo(x-12,y+9,x-31,y+15);
-      c.lineTo(x-60,y+31);
-      c.quadraticCurveTo(x-59,y+10,x-126,y+14);
-      c.fillStyle = snow;
-      c.fill();
-      c.beginPath();
-      c.moveTo(x-120,y+9);
-      c.quadraticCurveTo(x-79,y-15,x-31,y-8);
-      c.quadraticCurveTo(x+19,y-14,x+30,y+9);
-      c.lineTo(nx+20,ny);
-      c.lineTo(nx+6,ny);
-      c.quadraticCurveTo(x+25,y+14,x+11,y+7);
-      c.quadraticCurveTo(x+3,y+1,x-21,y+6);
-      c.lineTo(x-45,y+14);
-      c.quadraticCurveTo(x-56,y-5,x-120,y+9);
-      c.fillStyle = light;
-      c.fill();
-    }
-    // Snow-laden firs silhouetted against the glacier.
-    for (const [x,y,h] of [[22,437,154],[94,440,102],[135,467,83],[59,501,170],[201,517,97],[157,527,136],[244,535,68]]) {
-      for (let j=0;j<4;j++) {
-        const r=h*(.28-.045*j), a=y-h*(.1+j*.21);
-        facet([[x-r,a],[x,a-h*.38],[x+r,a],[x+5,a-4],[x,a+6],[x-9,a-3]],ink);
-        facet([[x-r,a-4],[x-r*.5,a-h*.2],[x,a-h*.39],[x+r*.45,a-h*.19],[x+r,a-5],[x+r*.41,a-9],[x+2,a-3],[x-7,a-10]],snow);
-        facet([[x-r,a-4],[x,a-h*.39],[x+r*.7,a-h*.12],[x,a-h*.2],[x-3,a-h*.12]],light);
-      }
-    }
-    c.beginPath();
-    c.moveTo(-4,475);
-    c.bezierCurveTo(68,452,87,526,183,510);
-    c.bezierCurveTo(263,496,268,545,417,532);
-    c.lineTo(409,545);
-    c.quadraticCurveTo(199,572,-4,540);
-    c.fillStyle=snow;
-    c.fill();
-    c.beginPath();
-    c.moveTo(-4,473);
-    c.bezierCurveTo(78,451,60,516,183,504);
-    c.bezierCurveTo(250,494,269,534,402,532);
-    c.quadraticCurveTo(275,550,196,521);
-    c.quadraticCurveTo(80,547,-4,517);
-    c.fillStyle=light;
-    c.fill();
-    for (const [x,y,r] of [[37,499,32],[72,515,15],[168,527,20],[233,508,14],[300,537,23]]) {
-      ellipse(c,x,y,r,r*.21,snow);
-      ellipse(c,x-1,y-3,r*.75,r*.18,light);
-    }
+// Match the four painted landings to the gameplay stations on each coast.
+const coasts=new Map();
+function mountains(ctx,map){
+  const cliff=sprites.cliff;
+  if(!cliff.naturalWidth)return;
+  let coast=coasts.get(map);
+  if(!coast){
+    coast=document.createElement('canvas');
+    coast.width=404;coast.height=HEIGHT;
+    const paint=coast.getContext('2d');
+    paint.imageSmoothingQuality='high';
+    const levels=MAPS[map].stations;
+    const top=levels[3][1],bottom=levels[0][1];
+    const height=(bottom-top)*cliff.naturalHeight/(1100-410);
+    const y=top-height*410/cliff.naturalHeight;
+    const width=(levels[0][0]+49+(map==='sunbreak-strait'?24:0))*cliff.naturalWidth/1060;
+    // Scale only the submerged base to reach the lower edge.
+    const join=1260,edge=y+join*height/cliff.naturalHeight;
+    paint.drawImage(cliff,0,0,cliff.naturalWidth,join,-2,y,width,edge-y);
+    paint.drawImage(cliff,0,join-3,cliff.naturalWidth,cliff.naturalHeight-join+3,-2,edge-1,width,HEIGHT-edge+2);
+    coasts.set(map,coast);
   }
-  ctx.drawImage(slope,-96,0);
+  ctx.drawImage(coast,0,0);
   ctx.save();
   ctx.translate(WIDTH,0);
   ctx.scale(-1,1);
-  ctx.drawImage(slope,-96,0);
+  ctx.drawImage(coast,0,0);
   ctx.restore();
 }
 
-const WATER = {
-  'glacier-bay': { animal: 'beluga', glint: '#9cebd6', depth: '#69d5dd' },
-  'sunbreak-strait': { animal: 'beluga', glint: '#ffd59b', depth: '#9de9ee' },
-  'moonlit-fjord': { animal: 'orca', glint: '#d8c9ff', depth: '#9eb6ff' },
-};
-
-function swimmer(ctx, sprite, x, waterline, height, lift, flip, tint) {
-  const tail = flip ? 1 : -1;
-  ellipse(ctx, x + tail*13, waterline+3, height*.98, 5.5, null, tint + '85', 1.35);
-  ellipse(ctx, x + tail*27, waterline+6, height*1.08, 6, null, tint + '45', 1.1);
+function swimmer(ctx, sprite, x, waterline, height, lift, flip) {
   ctx.save();
   ctx.beginPath();
   ctx.rect(x-height*2, waterline-height*1.3, height*4, height*1.32);
   ctx.clip();
   art(ctx, sprite, x, waterline + height*(1-lift), height, flip);
   ctx.restore();
-  for (let i = 0; i < 3; i++) {
-    ellipse(ctx,x + tail*(3 + i*9),waterline + i*1.5,5-i*.7,.9,tint + '88');
-  }
+  stamp(ctx,'wake',x+(flip?8:-8),waterline+1,height*2.1,height*.4,flip,.86);
 }
 
 function drawWater(ctx, map, time) {
-  const { animal, glint, depth } = WATER[map];
+  const animal=map==='moonlit-fjord'?'orca':'beluga';
   ctx.save();
   ctx.beginPath();
   ctx.rect(429, 567, WIDTH-858, HEIGHT-567);
   ctx.clip();
-  for (let i = 0; i < 14; i++) {
-    const x = 444 + ((i*67.4 + time*(4+i%3)) % 546);
-    const y = 578 + (i*21.8) % 77 + Math.sin(time*1.8+i)*2;
-    ctx.globalAlpha = .15 + .10*Math.sin(time+i);
-    ellipse(ctx,x,y,6+i%5*3,.7,glint);
-  }
   for (let i = 0; i < 2; i++) {
     const phase = time*(.27+i*.045)+i*2.3;
     const x = 711 + Math.sin(phase)*(218-i*53);
@@ -613,18 +555,14 @@ function drawWater(ctx, map, time) {
     const flip = Math.cos(phase) < 0;
     ctx.globalAlpha = .37 - i*.09;
     art(ctx,'fish-shoal',x,y,28-i*7,flip);
-    for (let j = 0; j < 4; j++) {
-      const bubble = (time*.70+j*.24)%1;
-      ctx.globalAlpha = .35*(1-bubble);
-      ellipse(ctx,x+(flip?1:-1)*(28+j*5)+Math.sin(bubble*10)*4,y-6-bubble*25,1.6+j*.34,1.6+j*.34,null,depth,1);
-    }
+    stamp(ctx,'droplets',x+(flip?31:-31),y-10,12,12,flip,.48);
   }
   ctx.globalAlpha = 1;
   const whaleTravel = time*.33+.55;
   const surfacing = .18 + .81*Math.pow(.5+.5*Math.sin(time*.84+1),1.45);
-  swimmer(ctx,animal,716+Math.sin(whaleTravel)*158,604+Math.sin(time*1.7)*3,40,surfacing,Math.cos(whaleTravel)<0,glint);
+  swimmer(ctx,animal,716+Math.sin(whaleTravel)*158,604+Math.sin(time*1.7)*3,40,surfacing,Math.cos(whaleTravel)<0);
   const birdTravel = time*.34+2;
-  swimmer(ctx,'puffin',713+Math.sin(birdTravel)*190,626+Math.sin(time*2.1)*3.5,29,.87,Math.cos(birdTravel)<0,glint);
+  swimmer(ctx,'puffin',713+Math.sin(birdTravel)*190,626+Math.sin(time*2.1)*3.5,29,.87,Math.cos(birdTravel)<0);
   ctx.restore();
 }
 
@@ -644,16 +582,11 @@ export function drawArena(canvas, match, now, extra = 0, viewer = null, aim = nu
   drawWater(ctx,base,time);
   mountains(ctx,base);
   scenery(ctx,match,time,displayTime);
-  ctx.beginPath();
-  for (let i = 0; i < 38; i++) {
-    const x = (i * 181.87 + time * (6+i%8)) % WIDTH;
-    const y = (i * 83.7 + time * (10+i%10)) % HEIGHT;
-    const r = i%6 === 0 ? 2.6 : 1.4;
-    ctx.moveTo(x+r,y);
-    ctx.arc(x,y,r,0,Math.PI*2);
+  for(let i=0;i<20;i++){
+    const x=(i*181.87+time*(6+i%8))%WIDTH;
+    const y=(i*83.7+time*(10+i%10))%HEIGHT;
+    stamp(ctx,'flake',x,y,i%4?8:14,null,false,.42);
   }
-  ctx.fillStyle = '#efffff99';
-  ctx.fill();
   for (const p of match.players) {
     const idle=match.phase==='lobby';
     const hit=match.events.find(e=>e.target===p.id && ['hit','ko'].includes(e.kind) && displayTime-e.at<.26);
@@ -665,13 +598,8 @@ export function drawArena(canvas, match, now, extra = 0, viewer = null, aim = nu
     const shift=bop?-Math.abs(Math.sin(time*(p.gear==='disco'?16:10)))*13:p.ice>displayTime?Math.sin(time*42)*2:0;
     ctx.save();
     ctx.translate(-dir*arriving*arriving*240,shift-Math.sin(arriving*Math.PI)*38);
-    if(arriving>0){
-      rounded(ctx,x-22*dir-53,y,106,9,4,'#c94f38','#fff2bc',3);
-      rounded(ctx,x-22*dir-50,y+14,101,6,3,'#ed9440','#643020',2);
-      for(const n of [-30,30])rounded(ctx,x-22*dir+n,y+8,6,9,2,'#7c3627');
-    }
+    if(arriving>0)stamp(ctx,'sled',x-22*dir,y+8,112,52,dir>0);
     drawBear(ctx,p,time,displayTime,idle,p.id===viewer,aim,hit,match);
-    if(isStanding(p)&&!isSliding(p,displayTime))costume(ctx,p,match,time,displayTime,hit);
     ctx.restore();
   }
   for (const p of match.players) {
@@ -683,7 +611,7 @@ export function drawArena(canvas, match, now, extra = 0, viewer = null, aim = nu
   if(afterRound<.5)for (const p of match.projectiles) {
     drawProjectile(ctx,p,time,drift);
     const owner=match.players.find(b=>b.id===p.owner);
-    if(owner?.gear==='star'||owner?.gear==='heart')label(ctx,owner.gear==='star'?'✦':'♥',p.x-direction(p.team)*48,skyY(p.y),23,'#ffdf6a');
+    if(owner?.gear==='star'||owner?.gear==='heart')stamp(ctx,owner.gear,p.x-direction(p.team)*48,skyY(p.y),26);
   }
   for (const e of match.events) effect(ctx,e.y < 170 ? {...e,y:skyY(e.y)} : e,displayTime-e.at);
   overlays(ctx,match,viewer,match.time<0?match.time:displayTime);
@@ -708,9 +636,7 @@ export function drawController(canvas, player, match, selected, aim, now) {
   if (!player) return;
   const flip = direction(player.team) < 0;
   const side = flip ? -1 : 1;
-  const color = COLORS[player.color].hex;
-  drawLedge(ctx, { x, y }, side);
-  ellipse(ctx, x-side*25, y+1, 71*scale, 12*scale, '#0c152f54');
+  stamp(ctx,'shelf',x-20*side*scale,y+17*scale,193*scale,58*scale,flip);
   if (isStanding(player) && isSliding(player,match.time) && match.time-player.hitAt >= SPLASH_AT+.28) {
     const progress = (match.time-player.hitAt-SPLASH_AT-.28)/(RECOVERY-SPLASH_AT-.28);
     const hop = progress*(player.slot+2)%1;
@@ -732,7 +658,7 @@ export function drawController(canvas, player, match, selected, aim, now) {
   const cannonVisible = selected !== 'snow' || gun;
   const setup = gun || { power: .7, lift: .22, tool: selected !== 'snow' ? selected : 'penguin' };
   const barrel = shotGeometry(player, setup.tool, setup);
-  if (cannonVisible) cannon(ctx, x+side*3*scale, y-22*scale, scale, flip, color, barrel.angle, recoil);
+  if (cannonVisible) cannon(ctx, x+side*3*scale, y-22*scale, scale, flip, player.gear, barrel.angle, recoil);
 }
 
 const entrances=new Map();
@@ -771,71 +697,64 @@ function label(c,str,x,y,size=24,fill='white',max=900){
 function won(m,p){
   return m.winner===p.team||m.winner==='bears'||m.winner==='seat'+m.players.indexOf(p);
 }
-function costume(c,p,m,time,t,hit){
+// Hat and eye anchors in the 180 px source poses, measured from each tile's top left.
+const anchors={
+  idle:[95,30,128,62],scoop:[107,67,125,119],windup:[87,18,121,54],
+  throw:[78,38,110,63],recoil:[50,24,86,44]
+};
+function costume(c,p,m,time,t,hit,pose,size,flinch,recoil){
   const {x,y}=station(p),d=direction(p.team),cx=x-d*24,cy=y-(isDucking(p,t)?52:72);
   const i=m.players.indexOf(p);
-  if(p.shield>t||p.ice>t||p.boost>t)ellipse(c,cx,y-36,49,53,p.ice>t?'#5bdfffaa':'#61e6ff30',p.boost>t?'#ffe353':'#afffff',4);
-  if(p.suit==='shades')rounded(c,cx+5*d-15,cy+21,30,10,4,'#131433','#64f7ff',2);
-  if(p.suit==='hero')path(c,[[cx-12*d,cy+30],[cx-51*d,cy+38+Math.sin(time*8)*7],[cx-28*d,y-6]],'#fa274b','#69113e',2);
-  if(p.suit==='tuft')label(c,'✷',cx,cy,28,'#f751ac');
-  if(p.suit==='aurora')for(let j=0;j<4;j++)label(c,'✦',cx+37*Math.cos(time*3+j*1.57),y-34+37*Math.sin(time*3+j*1.57),20,'#61ffe2');
-  if(p.suit==='crown'||(m.mode==='king'&&p.slot===3)) label(c,'♛',cx,cy-5,m.mode==='king'?42:26,'#ffe44d');
-  if(p.gear==='gold'&&(p.aim?.tool||p.action?.tool)&& (p.aim||p.action).tool!=='snow'&&(p.aim||t-p.action.at<.32))
-    ellipse(c,x+5*d,y-14,15,15,'#fec546','#774312',3);
-  let say='';
-  if(m.phase==='lobby'&&p.readyUp)say='✓';
-  else if(m.mode==='gold'&&m.world.gold===i)say='GOLD';
-  else if(p.emote)say=reactions[p.emote.key];
-  else if(p.ice>t)say='❄';
-  else if(p.charge>=100&&m.phase==='playing')say='⚡';
-  else if(t-p.catchAt<.44&&t>=0)say='🧤';
-  else if(hit)say='💢';
-  else if(p.dance>t&&t>0)say='✦';
-  else if(p.hp<p.maxHP*.22&&m.phase==='playing')say='😬';
-  else if(t>10&&t-(p.lastThrow||0)>10&&Math.sin(time*2)>0)say='Zzz';
-  else if(p.hitAt!=null&&t-p.hitAt<3.7)say='🥶';
-  else if(m.events.some(e=>e.kind==='puff'&&Math.abs(e.x-x)<145))say='😂';
-  if(say)label(c,say,cx+d*48,cy+6,25,'#ffe64f');
+  if(p.ice>t)stamp(c,'frozen',cx,y-39,97,92,false,.68);
+  else if(p.shield>t)stamp(c,'shield',cx,y-40,108,104);
+  if(p.boost>t||p.suit==='aurora')stamp(c,'twinkle',cx-d*29,y-32,46,54,d<0,.7+.29*Math.sin(time*6));
+  const [hatX,hatY,eyesX,eyesY]=anchors[pose];
+  const unit=size/180;
+  const originX=cx-d*(7*recoil+10*flinch), originY=y-174*unit-flinch*6;
+  const hx=originX+d*(hatX-90)*unit,hy=originY+hatY*unit;
+  if(p.suit==='shades')stamp(c,'shades',originX+(eyesX-90)*unit*d,originY+eyesY*unit,64*unit,null,d<0);
+  if(p.suit==='tuft')stamp(c,'tuft',hx,hy-5*unit,71*unit,null,d<0);
+  if(p.suit==='crown'||(m.mode==='king'&&p.slot===3))stamp(c,'crown',hx,hy-17*unit,(m.mode==='king'?90:71)*unit);
+  const sx=cx+d*49;
+  if(m.phase==='lobby'&&p.readyUp)label(c,'✓',sx,cy,25,'#ffec91');
+  else if(m.mode==='gold'&&m.world.gold===i)stamp(c,'goldBall',sx,cy,38);
+  else if(p.emote)stamp(c,p.emote.key==='heart'?'love':p.emote.key,sx,cy,53);
+  else if(p.ice>t)stamp(c,'cold',sx,cy,40);
+  else if(p.charge>=100&&m.phase==='playing')stamp(c,'bolt',sx,cy,23);
+  else if(t-p.catchAt<.44&&t>=0)stamp(c,'mitten',sx,cy,38);
+  else if(hit)stamp(c,'pow',sx,cy,32);
+  else if(p.dance>t&&t>0)stamp(c,'confetti',sx,cy,47);
+  else if(p.hp<p.maxHP*.22&&m.phase==='playing')stamp(c,'nervous',sx,cy,36);
+  else if(t>10&&t-(p.lastThrow||0)>10&&Math.sin(time*2)>0)label(c,'Zzz',sx,cy,22);
+  else if(p.hitAt!=null&&t-p.hitAt<3.7)stamp(c,'cold',sx,cy,36);
+  else if(m.events.some(e=>e.kind==='puff'&&Math.abs(e.x-x)<145))stamp(c,'laugh',sx,cy,36);
 }
 function scenery(c,m,time,t){
   const w=m.world;
-  if(m.map==='pirate')for(const d of [1,-1]){
-    c.save();c.translate(d===1?0:1440,Math.sin(t*1.7)*d*13);c.scale(d,1);
-    path(c,[[0,526],[351,526],[295,598],[0,598]],'#8a4d38','#442536',6);
-    for(let i=0;i<5;i++)ellipse(c,29+i*58,562,14,14,'#163c55','#ffbe5d',4);
-    label(c,'☠',92,180,68);c.restore();
+  const bob=Math.sin(t*1.7)*5;
+  for(const flip of [false,true]){
+    if(m.map==='pirate')stamp(c,'ship',flip?1286:154,597+bob,394,147,flip);
+    if(m.map==='city')stamp(c,'village',flip?1300:140,603,337,148,flip);
+    if(m.map==='candy')stamp(c,'candy',flip?1258:182,591,398,140,flip);
   }
-  if(m.map==='city')for(const x of [0,1110]){
-    rounded(c,x,535,330,126,3,'#203451','#5b8daf',4);
-    for(let j=0;j<22;j++)c.fillStyle=j%3?'#ffe29b':'#537ebb',c.fillRect(x+10+(j%11)*29,558+Math.floor(j/11)*36,14,21);
+  if(m.map==='village')stamp(c,'bridge',720,435+65*Math.sin(t*1.6),181,80);
+  if(m.map==='crystal')stamp(c,'crystal',720,481,203,194);
+  if(m.map==='volcano')stamp(c,'volcano',720,512,215,145);
+  if(m.map==='volcano'||m.map==='city')for(let i=0;i<4;i++){
+    const k=(i/4+time*.52)%1;
+    stamp(c,'steam',720+16*Math.cos(i*19),480-219*k,69+k*67,null,i%2,.72*(1-k));
   }
-  if(m.map==='village'){
-    const y=435+65*Math.sin(t*1.6);
-    rounded(c,641,y,158,13,5,'#bf4632','#391f33',4);
-    for(let i=0;i<5;i++)rounded(c,650+32*i,y-25,6,26,3,'#a32e37');
-    rounded(c,640,y-25,158,5,2,'#f29960');
-  }
-  if(m.map==='crystal')path(c,[[675,577],[690,425],[720,370],[752,421],[765,577]],'#58faff88','#d4faff',4);
-  if(m.map==='volcano'||m.map==='city')for(let i=0;i<12;i++){
-    const k=(i/12+time*.58)%1;
-    ellipse(c,720+30*Math.cos(i*19),570-300*k,8+k*20,6+k*11,'rgba(255,255,255,'+(.55-.55*k)+')');
-  }
-  if(m.map==='candy')for(let x=370;x<1110;x+=94)ellipse(c,x,580,49,17,'#ec5ba7','#ffccfa',4);
-  if(w.sky==='ice'||w.sky==='tide'){
-    const y=w.sky==='ice'?535:495;
-    c.fillStyle=w.sky==='ice'?'#c7fdffda':'#35abc697';c.fillRect(315,y,810,600-y);
+  if(w.sky==='ice'||w.sky==='tide')for(let i=0;i<4;i++){
+    const ice=w.sky==='ice';
+    stamp(c,ice?'floe':'swell',406+i*209,ice?569:548+Math.sin(i+t*3)*9,242,ice?77:113,i%2);
   }
   for(const p of m.players){
     const {x,y}=station(p),d=direction(p.team);
-    if(p.cracks||p.rock){
-      if(p.drop)ellipse(c,x-d*19,y-p.drop,40,11,'#3171a7');
-      drawLedge(c,{x:x-21*d,y},d);
-      path(c,[[x-31,y],[x-18,y-6],[x-22,y+5],[x+4,y-3]],'#225185','#335276',2);
-    }
-    if(p.blink>t)ellipse(c,x,y-55,22,20,'#f8fdff');
+    if(p.cracks||p.rock)stamp(c,p.cracks?'broken':'shelf',x-21*d,y+13,98,44,d<0);
+    if(p.blink>t)stamp(c,'flash',x,y-55,66);
     if(!p.hp&&t-p.koAt>1.28){
-      const fx=720-d*(63+86*p.slot+Math.sin(time+p.slot)*10),fy=620+Math.sin(time*3+p.slot)*7;
-      ellipse(c,fx,fy,34,10,COLORS[p.color].hex,'#fff',3);
+      const fx=720-d*(44+67*p.slot+Math.sin(time+p.slot)*5),fy=620+Math.sin(time*3+p.slot)*7;
+      stamp(c,'buoy',fx,fy,71,35);
       downedBear(c,p,fx,fy,49,d,t);
     }
   }
@@ -847,15 +766,12 @@ function scenery(c,m,time,t){
     const x=940-(k-12)*99;
     art(c,'seal',x,632,45,true);snowball(c,x-19,590,9);
   }
-  if(k>21&&k<25)for(let i=0;i<12;i++){
-    const u=(time*1.5+i*.17)%1;
-    ellipse(c,715+u*(i-6)*10,610-83*Math.sin(Math.PI*u),4,7,'#baf6ff');
-  }
+  if(k>21&&k<25)burst(c,'splash',(k-21)%1,715,611,91);
   if(m.phase!=='result'&&(coop(m)||m.mode==='hill')){
     const b=objective(m);
     if(m.mode==='hill'){
-      path(c,[[651,b.y+41],[720,b.y-41],[789,b.y+41],[720,b.y+67]],'#a8faff','#214f8c',5);
-      label(c,'⚑',720,b.y-37,71,w.holder==='west'?'#ffa871':w.holder?'#7ccaff':'#ffe44a');
+      stamp(c,'summit',720,b.y,181,126,w.holder==='east');
+      if(w.holder)label(c,w.holder==='west'?'LEFT':'RIGHT',720,b.y+31,20);
     }else{
       wild(c,'yeti',b.x,b.y,b.r*2);
       rounded(c,b.x-102,b.y-b.r-18,204,16,8,'#091533');
@@ -864,8 +780,7 @@ function scenery(c,m,time,t){
   }
   if(w.supply){
     const {x,y}=w.supply;
-    ellipse(c,x,y-52,34,39,m.map==='christmas'?'#ff384e':'#f9a13a','#6e3237',4);
-    ellipse(c,x,y-52,15,39,'#fff1c7');rounded(c,x-24,y-20,48,43,7,'#fba144','#603344',4);
+    stamp(c,'supply',x,y-43,93,131);
     label(c,'?',x,y,30);
   }
 }
@@ -873,10 +788,12 @@ function scenery(c,m,time,t){
 function overlays(c,m,viewer,t){
   const w=m.world,me=m.players.find(p=>p.id===viewer);
   if(t>=0&&(w.sky==='snow'||me?.blind>t)){
-    c.fillStyle=me?.blind>t?'#e5ffffa1':'#f0ffff56';c.fillRect(0,0,WIDTH,HEIGHT);
-    for(let i=0;i<96;i++)ellipse(c,(i*117+t*600)%WIDTH,(i*91+t*158)%HEIGHT,8,4,'#fff');
+    const blind=me?.blind>t;
+    for(let i=0;i<(blind?28:13);i++){
+      stamp(c,'wind',(i*441+t*480)%2040-300,((i*177+t*67)%900)-120,blind?657:424,282,false,blind?.83:.48);
+    }
   }
-  if(w.sky==='lights')for(let i=0;i<50;i++)ellipse(c,20+i*30,95+20*Math.sin(i*.3+t),26,54,'#66ffcb32');
+  if(w.sky==='lights')stamp(c,'lights',720+Math.sin(t)*72,81,1050,212,false,.78);
   if(w.danger)for(const i of w.danger.targets){
     const q=m.players[i],s=station(q);
     if(!q.hp)continue;
@@ -886,17 +803,22 @@ function overlays(c,m,viewer,t){
   }
   for(const e of m.events){
     if(e.kind==='dash')wild(c,'fox',e.x,e.y,60);
-    if(e.kind==='buoy'){const a=station(m.players.find(p=>p.id===e.owner));const u=Math.min(1,(t-e.at)*1.5);ellipse(c,a.x+(e.x-a.x)*u,a.y+(e.y-a.y)*u-120*Math.sin(Math.PI*u),23,12,null,'#ff6526',8);}
+    if(e.kind==='buoy'){
+      const owner=m.players.find(p=>p.id===e.owner);
+      if(!owner)continue;
+      const a=station(owner),u=Math.min(1,(t-e.at)*1.5);
+      stamp(c,'buoy',a.x+(e.x-a.x)*u,a.y+(e.y-a.y)*u-120*Math.sin(Math.PI*u),56);
+    }
   }
   if(m.phase!=='playing')return;
   if(t<0){label(c,Math.ceil(-t),720,319,154,'#ffec84');return;}
   const banner=w.notice;
   if(banner){
     const age=t-banner.at;
-    if(banner.kind==='wave')for(let i=0;i<10;i++)ellipse(c,720+direction(banner.side)*(age*410-i*21),535,48,133-i*10,'#57d9ffcc','#fff',4);
+    if(banner.kind==='wave')stamp(c,'wave',720+direction(banner.side)*age*410,509,349,256,banner.side==='east');
     if(banner.kind==='stampede')wild(c,'mammoth',720+direction(banner.side)*(age-1)*530,470,188,banner.side==='east');
     if(['rain','storm','freeze','shield','avalanche'].includes(banner.kind)&&age<1.4)
-      for(let i=0;i<16;i++)label(c,banner.kind==='shield'?'⬡':'❄',360+i*48,108+age*age*(150+i%4*45),31,'#91efff');
+      for(let i=0;i<16;i++)stamp(c,banner.kind==='shield'?'shield':'flake',360+i*48,108+age*age*(150+i%4*45),30);
     label(c,banner.title,720,183,banner.kind==='duel'?72:34,'#ffed91',670);
   }
   if(m.replay)return;

@@ -79,6 +79,7 @@ function game() {
 function showMap(map) {
   if (map === visibleMap) return;
   visibleMap = map;
+  document.body.classList.toggle('wide-sky',!MAPS[map].base);
   landscape(map).then(image=>{
     if(!image||visibleMap!==map)return;
     const apply=url=>{if(visibleMap===map)document.body.style.setProperty('--arena-image','url("'+url+'")')};

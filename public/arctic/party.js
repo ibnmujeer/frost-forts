@@ -1,7 +1,7 @@
 import {modes,animals,classes,profile,powers,gear,outfits,reactions,display,awards,coop,loot,hostile} from './catalog.js';
 import {MAPS,TOOLS,COLORS,isSliding,seriesDone,talent} from './physics.js';
 import {enableAudio,openReplay,toggleAudio} from './replay.js';
-import {bearIcon} from './render.js';
+import {bearIcon,paintIcon} from './render.js';
 const $=id=>document.getElementById(id);
 function text(id,str){if($(id).textContent!==str)$(id).textContent=str}
 function get(k){try{return JSON.parse(localStorage.getItem('ff-'+k))}catch{return null}}
@@ -34,8 +34,8 @@ function choices(id,options,level){
 export function setup({phone,game,player,send,solo,update}){
   let chosen=[],options,local=false,past='',deckRound,autoMotion=false;
   const sound=document.createElement('button');sound.className='header-button audio-switch';sound.type='button';sound.textContent='♪';
-  sound.title='Toggle sound';sound.onclick=()=>sound.textContent=toggleAudio()?'♩̸':'♪';
-  if(phone&&toggleAudio())sound.textContent='♩̸';
+  sound.title='Toggle sound';sound.onclick=()=>sound.textContent=toggleAudio()?'Off':'♪';
+  if(phone&&toggleAudio())sound.textContent='Off';
   document.querySelector(phone?'.phone-header':'.header-actions').prepend(sound);
   document.addEventListener('pointerdown',()=>enableAudio(),{once:true});
   document.addEventListener('keydown',()=>enableAudio(),{once:true});
@@ -148,10 +148,24 @@ export function setup({phone,game,player,send,solo,update}){
     $('wheel').hidden=true;update();
   }
   for(const kind of ['ultimate','catch','rescue','target'])$(kind).onclick=()=>use(kind==='target'?'mark':kind);
+  for(const logo of document.querySelectorAll('.logo, #react')){
+    const icon=document.createElement('canvas');
+    icon.width=icon.height=96;
+    icon.style.cssText='width:24px;height:24px;pointer-events:none;display:block;margin:auto';
+    paintIcon(icon,logo.id==='react'?'laugh':'flake');
+    logo.replaceChildren(icon);
+  }
+  $('react').setAttribute('aria-label','Bear reactions');
   $('react').onclick=()=>$('wheel').hidden=!$('wheel').hidden;
-  for(const [key,face] of Object.entries(reactions)){
+  for(const key of Object.keys(reactions)){
     if(key==='jump')continue;
-    const b=document.createElement('button');b.title=key;b.textContent=face;b.onclick=()=>use('emote',key);
+    const b=document.createElement('button');b.title=key;b.setAttribute('aria-label',key);
+    const icon=document.createElement('canvas');
+    icon.width=icon.height=96;
+    icon.style.cssText='width:36px;height:36px;display:block;pointer-events:none';
+    paintIcon(icon,key==='heart'?'love':key);
+    b.append(icon);
+    b.onclick=()=>use('emote',key);
     $('wheel').append(b);
   }
   function podium(){
