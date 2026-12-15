@@ -79,12 +79,12 @@ function game() {
 function showMap(map) {
   if (map === visibleMap) return;
   visibleMap = map;
-  document.body.classList.toggle('wide-sky',!MAPS[map].base);
+  document.body.classList.toggle('wide-sky',!MAPS[map].base||map==='pirate');
+  document.body.classList.toggle('moon-base',map==='moon');
+  document.body.classList.toggle('lake-village',map==='village');
   landscape(map).then(image=>{
     if(!image||visibleMap!==map)return;
-    const apply=url=>{if(visibleMap===map)document.body.style.setProperty('--arena-image','url("'+url+'")')};
-    if(image.src)apply(image.src);
-    else image.toBlob(blob=>{if(blob){const url=URL.createObjectURL(blob);apply(url);setTimeout(()=>URL.revokeObjectURL(url),60000);}},'image/webp',.94);
+    document.body.style.setProperty('--arena-image','url("'+image.src+'")');
   });
   text($('arena-title'), MAPS[map].name);
   $('battle').setAttribute('aria-label', 'Two snowy peaks face each other across ' + MAPS[map].name + '.');

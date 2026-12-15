@@ -18,7 +18,6 @@ button:hover,select:hover,header a:hover{border-color:white;filter:brightness(1.
 header a{color:#082339;background:#92f5df;border-color:#c3fff0}
 section{position:relative;aspect-ratio:1440/660;overflow:hidden;border-radius:17px;outline:1px solid #79b8d5;margin:15px 0;box-shadow:0 12px 28px #020b1780}
 section canvas{position:absolute;width:100%;height:100%;inset:0}
-#back{width:132%;left:-16%}
 #pause{min-width:90px}
 .sample{padding:5px 13px 5px 8px;background:#10243a;border-color:#345772}
 .sample canvas{width:54px;height:43px}
@@ -50,25 +49,22 @@ strong{display:block;letter-spacing:2px;color:#95ecff;font-size:12px}
 </main>
 <script type="module">
 import { MAPS,createMatch,advance,STEP } from './physics.js';
-import { drawArena,landscape,burst,paintIcon } from './render.js';
+import { drawArena,landscape,arenaBackdrop,burst,paintIcon } from './render.js';
 import { modes } from './catalog.js';
 const byId=id=>document.getElementById(id);
 const map=byId('map'),mode=byId('mode'),pause=byId('pause');
 const back=byId('back').getContext('2d'),layer=byId('effect').getContext('2d');
 for(const [key,value] of Object.entries(MAPS))map.add(new Option(value.name,key));
 for(const key of ['classic','boss','king','hill','gold','frenzy'])mode.add(new Option(modes[key][0],key));
-map.value='candy';
+const requested=new URLSearchParams(location.search).get('map');
+map.value=Object.hasOwn(MAPS,requested)?requested:'pirate';
 paintIcon(byId('mascot'),'rasp');
 let match,paused=false,elapsed=0,last=0,extra=0,sample,version=0;
 async function restart(){
   const id=++version;
   const image=await landscape(map.value);
   if(id!==version)return;
-  const original=!MAPS[map.value].base;
-  back.canvas.style.width=original?'100%':'132%';
-  back.canvas.style.left=original?'0':'-16%';
-  const height=original&&image?1440*image.height/image.width:660;
-  if(image)back.drawImage(image,0,(660-height)*.42,1800,height);
+  if(image)back.drawImage(image,...arenaBackdrop(image,map.value),0,0,1800,660);
   match=createMatch([],true,map.value,{mode:mode.value});
   for(let i=0;i<8;i++){
     const p=match.players[i];

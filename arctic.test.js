@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  BEAR_HP, MAPS, RECOVERY, talent, seriesDone, STEP, advance, aimPreview, bearTarget, canDuck, canFire,
+  BEAR_HP, DEFAULT_MAP, MAPS, RECOVERY, isMap, station, talent, seriesDone, STEP, advance, aimPreview, bearTarget, canDuck, canFire,
   createMatch, fire, isSliding, setAim, standing,
 } from './public/arctic/physics.js';
 import { encodeFrame, decodeFrame } from './public/arctic/frames.js';
@@ -66,6 +67,39 @@ test('private previews stay local, joystick coordinates only appear on the TV', 
   const tv = decodeFrame({...packet,rings:[[2,.53,.36],[5,.56,.36]]});
   assert.deepEqual(tv.players.filter(p=>p.aim.ring).map(p=>p.color),[m.players[2].color,m.players[5].color]);
   assert.equal(tv.players[2].aim.power,.53);
+});
+
+test('each playable map has its own backdrop and a valid set of ledges', () => {
+  for (const [key, map] of Object.entries(MAPS)) {
+    assert(isMap(key));
+    assert.equal(map.stations.length,4,key);
+    if (map.base) assert(isMap(map.base),key);
+    const header = readFileSync(new URL('./public/arctic/assets/'+key+'.webp',import.meta.url));
+    assert.equal(header.toString('ascii',8,12),'WEBP',key);
+  }
+  assert(!isMap('christmas'));
+  assert.equal(createMatch([],true,'christmas').map, DEFAULT_MAP);
+});
+
+test('Pirate Penguins keeps both docks fixed through waves, heavy hits and recovery', () => {
+  const m=matchForPlayers('pirate');
+  m.eventsOn=false;
+  const docks=m.players.map(station);
+  for(let tick=0;tick<300;tick++) {
+    advance(m);
+    assert.deepEqual(m.players.map(station),docks);
+  }
+  const target=m.players[6];
+  for(let i=0;i<2;i++) {
+    hit(m,target,'walrus');
+    assert(isSliding(target,m.time));
+    for(let tick=0;tick<=RECOVERY/STEP;tick++) advance(m);
+    assert(!isSliding(target,m.time));
+  }
+  assert.equal(target.cracks,2);
+  assert.deepEqual(m.players.map(station),docks);
+  const client=decodeFrame(JSON.parse(JSON.stringify(encodeFrame(m))));
+  assert.deepEqual(client.players.map(station),docks);
 });
 
 for (const map of Object.keys(MAPS)) test(map+' supports eight simultaneous throws', () => {

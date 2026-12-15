@@ -1,12 +1,12 @@
-import { animals, themes, display, coop, weather } from './catalog.js';
-import { objective, bearTarget } from './physics.js';
+import { animals, display, coop, weather } from './catalog.js';
+import { objective, bearTarget, bridgeHeight, isMap, DEFAULT_MAP } from './physics.js';
 import { WIDTH, HEIGHT, RECOVERY, SPLASH_AT, isSliding, BEAR_HP, MAPS, TOOLS, COLORS, COLOR_KEYS, aimPreview, direction, isDucking, isStanding, station, shotGeometry, playerLabel } from './physics.js';
 
 const SHOT_COLORS = { snow: '#d8f7ff', penguin: '#e4cbff', seal: '#97ffde', walrus: '#ffca83' };
 const POSES = ['idle', 'scoop', 'windup', 'throw', 'recoil'];
 const resultTimestamps = new WeakMap();
 const sprites = {};
-const painted = ['cliff','impacts','props','terrain','trimmings','stickers'];
+const painted = ['cliff','wharf','lift-bridge','impacts','props','terrain','trimmings','stickers'];
 for (const name of ['expressions','bear-red', 'bear-climb', 'bear-moves', 'bear-knockout', 'penguin', 'seal', 'walrus', 'penguin-slide', 'seal-bounce', 'walrus-dive', 'cannon-barrel', 'beluga', 'orca', 'puffin', 'fish-shoal', ...painted]) {
   sprites[name] = new Image();
   sprites[name].src = '/arctic/assets/' + name + (['expressions','bear-climb'].includes(name) ? '.png' : '.webp');
@@ -505,7 +505,7 @@ function fit(canvas, logicalWidth, logicalHeight) {
 // Match the four painted landings to the gameplay stations on each coast.
 const coasts=new Map();
 function mountains(ctx,map){
-  const cliff=sprites.cliff;
+  const cliff=map==='pirate'?sprites.wharf:sprites.cliff;
   if(!cliff.naturalWidth)return;
   let coast=coasts.get(map);
   if(!coast){
@@ -580,7 +580,7 @@ export function drawArena(canvas, match, now, extra = 0, viewer = null, aim = nu
     ctx.translate(-WIDTH*zoom/2,-HEIGHT*zoom/2);ctx.scale(1+zoom,1+zoom);
   }
   drawWater(ctx,base,time);
-  mountains(ctx,base);
+  mountains(ctx,match.map==='pirate'?'pirate':base);
   scenery(ctx,match,time,displayTime);
   for(let i=0;i<20;i++){
     const x=(i*181.87+time*(6+i%8))%WIDTH;
@@ -666,22 +666,33 @@ const sheet=new Image();
 sheet.src='/arctic/assets/wild.png';
 const scenes=new Map();
 export function landscape(map){
+  // A map owns its backdrop. Menu order must never select a different painting.
+  if(!isMap(map))map=DEFAULT_MAP;
   if(scenes.has(map))return scenes.get(map);
-  const idx=Object.keys(themes).indexOf(map);
-  const img=new Image();
+  const image=new Image();
   const task=new Promise(resolve=>{
-    img.onload=()=>{
-      if(idx<0)return resolve(img);
-      const c=document.createElement('canvas');
-      c.width=img.width;c.height=Math.round(img.height/4);
-      c.getContext('2d').drawImage(img,0,img.height*(idx%4)/4+2,img.width,img.height/4-4,0,0,c.width,c.height);
-      resolve(c);
+    image.onload=()=>resolve(image);
+    image.onerror=()=>{
+      scenes.delete(map);
+      resolve(map===DEFAULT_MAP?null:landscape(DEFAULT_MAP));
     };
-    img.onerror=()=>resolve(null);
   });
-  img.src='/arctic/assets/'+(idx<0?map+'.webp':'worlds'+(1+Math.floor(idx/4))+'.png');
-  scenes.set(map,task);return task;
+  scenes.set(map,task);
+  image.src='/arctic/assets/'+map+'.webp';
+  return task;
 }
+// Match the playable area's crop when showing an art preview or replay.
+export function arenaBackdrop(image,map){
+  const {width,height}=image;
+  if(!MAPS[map].base||map==='pirate'||map==='village'){
+    const h=Math.min(height,width*HEIGHT/WIDTH);
+    return [0,(height-h)*.42,width,h];
+  }
+  const lunar=map==='moon';
+  const w=lunar?height*WIDTH/HEIGHT:width/1.32;
+  return [(width-w)*(lunar?.36:.5),0,w,height];
+}
+
 function wild(c,name,x,y,size,flip=false){
   if(!sheet.naturalWidth)return;
   const i=name==='yeti'?8:Object.keys(animals).indexOf(name);
@@ -731,13 +742,19 @@ function costume(c,p,m,time,t,hit,pose,size,flinch,recoil){
 }
 function scenery(c,m,time,t){
   const w=m.world;
-  const bob=Math.sin(t*1.7)*5;
   for(const flip of [false,true]){
-    if(m.map==='pirate')stamp(c,'ship',flip?1286:154,597+bob,394,147,flip);
     if(m.map==='city')stamp(c,'village',flip?1300:140,603,337,148,flip);
     if(m.map==='candy')stamp(c,'candy',flip?1258:182,591,398,140,flip);
   }
-  if(m.map==='village')stamp(c,'bridge',720,435+65*Math.sin(t*1.6),181,80);
+  if(m.map==='village'){
+    // The deck follows the bounce surface. The supports disappear into the lake.
+    const bridge=sprites['lift-bridge'],deck=bridgeHeight(t);
+    const visible=568-(deck-33);
+    if(bridge.naturalWidth){
+      c.drawImage(bridge,0,0,bridge.width,visible*bridge.width/180,630,deck-33,180,visible);
+      for(const x of [642,798])stamp(c,'wake',x,568,46,11,x>720);
+    }
+  }
   if(m.map==='crystal')stamp(c,'crystal',720,481,203,194);
   if(m.map==='volcano')stamp(c,'volcano',720,512,215,145);
   if(m.map==='volcano'||m.map==='city')for(let i=0;i<4;i++){
@@ -750,7 +767,7 @@ function scenery(c,m,time,t){
   }
   for(const p of m.players){
     const {x,y}=station(p),d=direction(p.team);
-    if(p.cracks||p.rock)stamp(c,p.cracks?'broken':'shelf',x-21*d,y+13,98,44,d<0);
+    if(p.cracks && m.map!=='pirate')stamp(c,'broken',x-21*d,y+13,98,44,d<0);
     if(p.blink>t)stamp(c,'flash',x,y-55,66);
     if(!p.hp&&t-p.koAt>1.28){
       const fx=720-d*(44+67*p.slot+Math.sin(time+p.slot)*5),fy=620+Math.sin(time*3+p.slot)*7;

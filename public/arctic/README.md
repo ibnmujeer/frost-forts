@@ -27,16 +27,16 @@ Choose **Classic Battle** above the TV to open the mode picker. The first connec
 - **Free for All** lets you cycle a target to curve shots back toward rivals on your own mountain. **King of the Mountain** awards control time for capturing the central summit. **Protect the King** ends when a crowned bear goes down.
 - In **Boss Battle** and **Survival**, both mountains work together. Shoot the Yeti or clear five waves before the timer ends. Duck the falling ice markers.
 - Charge lightning by dealing damage. Tap **Catch** within 0.44 seconds of an incoming snowball. Tap **Rescue** to aid a fallen ally. Tap the smile to react. Team shots can merge in flight. Four teammates landing hits within 1.2 seconds trigger an avalanche. Heavy impacts can fracture the ledges permanently for the round.
-- The eight themed maps introduce vents, low gravity, rolling ships, jelly bounces, moving bridges, extra gifts, reflecting crystals and city updrafts. Hosts can turn optional weather, supply balloons and orca interceptions off.
+- The seven themed maps add vents, low gravity, snow-covered pirate docks, jelly bounces, moving bridges, reflecting crystals and city updrafts. Hosts can turn optional weather, supply balloons and orca interceptions off.
 - **Awards & replay** offers a final clip plus automatic highlights when available. A rolling buffer of game snapshots stays on the device. A compatible browser can export a vertical MP4 or WebM and open its native share sheet. No automatic posting, file uploads, sign-in or online ranking. Nicknames appear in clips.
 - Rooms and live tournament scores remain in memory. Restarting or deploying the server resets open rooms. With a new version, reload the TV and phones before joining again.
 
 ## Artwork
 
-The image generation tool created the new transparent animal and expression atlases and two landscape sheets. The renderer crops individual sprites, colors clothing for each player, and animates them using the state of the match.
+The image generation tool created the new transparent animal and expression atlases and individual landscape paintings. The renderer crops individual sprites, colors clothing for each player, and animates them using the state of the match.
 
 
-The renderer draws two snowy mountains with fir trees and four launch ledges per side. Each map has its own snow palette. The mountains are cached, and hats, scarves, badges and aiming guides use eight bright player colors.
+Each side has four launch ledges. Pirate Penguins uses fixed timber docks built into the ice. The terrain is cached, and hats, scarves, badges and aiming guides use eight bright player colors.
 
 The [Sunbreak Strait](assets/sunbreak-strait.webp) prompt asked for a hand-painted golden Arctic sunrise, ice arches, and warm reflections between the two shelves. The [Moonlit Fjord](assets/moonlit-fjord.webp) prompt asked for a full moon under indigo skies, lavender ice spires, and a purple water channel. The two maps have different firing ledge heights and spacing. The built-in image generation tool created both backdrops using Glacier Bay as the stage composition reference.
 

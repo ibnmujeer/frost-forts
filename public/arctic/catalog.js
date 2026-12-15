@@ -34,10 +34,9 @@ export const animals = {
 export const themes = {
   volcano:['Volcano Valley','Steam vents lift low shots','sunbreak-strait'],
   moon:['Moon Base','Low gravity • pull low','moonlit-fjord'],
-  pirate:['Pirate Penguins','Ships rock with the waves','glacier-bay'],
+  pirate:['Pirate Penguins','Aim from the snow-covered docks','glacier-bay'],
   candy:['Candy Mountain','Jelly platforms bounce shots','sunbreak-strait'],
   village:['Frozen Samurai Village','Moving bridges kick shots upward','moonlit-fjord'],
-  christmas:['Christmas Village','Extra gifts float by','glacier-bay'],
   crystal:['Crystal Caverns','Crystals reflect low shots','moonlit-fjord'],
   city:['Rooftop Rumble','Rooftop drafts lift shots','glacier-bay']
 };

@@ -1,4 +1,4 @@
-import {drawArena,landscape} from './render.js';
+import {drawArena,landscape,arenaBackdrop} from './render.js';
 import {encodeFrame,decodeFrame} from './frames.js';
 import {MAPS} from './physics.js';
 import {modes} from './catalog.js';
@@ -99,7 +99,13 @@ export function openReplay(m){
     save.hidden=share.hidden=true;play.disabled=true;
     const clip=clips[+dlg.querySelector('select').value]||clips[0];
     const frames=clip.frames.map(s=>({...s,replay:true}));
-    const back=await scene;
+    const image=await scene;
+    let back;
+    if(image){
+      back=document.createElement('canvas');
+      back.width=1080;back.height=495;
+      back.getContext('2d').drawImage(image,...arenaBackdrop(image,m.map),0,0,1080,495);
+    }
     if(token!==running)return;
     const cache=frames.at(-1),start=frames[0].time,span=cache.time-start;
     const length=Math.max(3,span*1.45+1.85);

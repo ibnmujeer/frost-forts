@@ -51,7 +51,7 @@ export const isDucking = (player, time) => time>=0 && player.duckUntil > time;
 
 export function station(player) {
   const [x, y] = MAPS[player.map ?? DEFAULT_MAP].stations[player.slot];
-  return { x: player.team === 'west' ? x : WIDTH - x, y:y+(player.drop||0)+(player.rock||0) };
+  return { x: player.team === 'west' ? x : WIDTH - x, y:y+(player.drop||0) };
 }
 
 export function bearTarget(player, time) {
@@ -82,7 +82,7 @@ export function createMatch(humans, active = true, map = DEFAULT_MAP, settings =
       id:player.id,team:player.team,slot:player.slot,color:player.color,bot:player.bot,connected:true,
       ...profile(player), map, hp:player.job==='tank'?600:BEAR_HP, maxHP:player.job==='tank'?600:BEAR_HP,
       stats:defaultStats(), charge:0,shield:0,ice:0,blind:0,boost:0,catchAt:-10,rescueAt:-20,blink:0,
-      drop:0,rock:0,cracks:0,emote:null,dance:0,buff:'',bonus:0,mark:-1,readyUp:false,vote:'',arrived:0, hitAt: null, koAt: null, duckUntil: 0, duckReady: 0,
+      drop:0,cracks:0,emote:null,dance:0,buff:'',bonus:0,mark:-1,readyUp:false,vote:'',arrived:0, hitAt: null, koAt: null, duckUntil: 0, duckReady: 0,
       aim: null, action: null, ready: { snow: 0, penguin: 4, seal: 7, walrus: 11,...Object.fromEntries(Object.keys(animals).map(k=>[k,6])) }, next: 0,
       aiTime: 2.2 + player.slot * .64 + (player.team === 'east' ? .37 : 0),
     })),
@@ -318,6 +318,8 @@ function overlapsBear(p, player, time) {
   return Math.hypot(dx, dy) <= projectileRadius(p);
 }
 
+export const bridgeHeight=time=>435+65*Math.sin(time*1.6);
+
 function moveProjectile(p, dt, match) {
   const oldX = p.x;
   const oldY = p.y;
@@ -343,7 +345,7 @@ function moveProjectile(p, dt, match) {
   p.vy += gravity * dt;
   if(!p.slam && !p.ricochet && Math.abs(p.x-720)<45) {
     const key=match.map;
-    const bridge=435+65*Math.sin((match.time+(p.preview?p.age:0))*1.6);
+    const bridge=bridgeHeight(match.time+(p.preview?p.age:0));
     if ((key==='volcano' && p.y>275) || (key==='village' && Math.abs(p.y-bridge)<24) || (key==='crystal' && p.y>370) || key==='city') {
       p.vy=key==='city'?p.vy-155:key==='volcano'?p.vy-310:-Math.max(145,Math.abs(p.vy)*.69);
       p.ricochet=true;
@@ -366,7 +368,7 @@ function moveProjectile(p, dt, match) {
     for (let slot=0;slot<4;slot++) {
       const [x,base] = MAPS[p.map].stations[slot];
       const rival=match.players[(p.team==='west'?4:0)+slot];
-      const y=base+rival.drop+rival.rock;
+      const y=base+rival.drop;
       if (offsetX >= x - 50 && offsetX <= x + 33 && oldY + radius < y && p.y + radius >= y) return y;
     }
   }
@@ -570,7 +572,8 @@ function fracture(m,p){
   if(p.cracks>=4)return;
   p.cracks++;
   if(p.cracks===2||p.cracks===4){
-    p.drop+=p.slot?19:6;
+    // Timber docks stay anchored when a heavy hit cracks their snow cover.
+    if(m.map!=='pirate')p.drop+=p.slot?19:6;
     const {x,y}=station(p);
     event(m,'crack',x,y,p.id,'clear');
     if(p.slot>0){
@@ -729,7 +732,6 @@ function worldTick(m,dt){
     if(!p.hp)continue;
     if(p.buff&&p.bonus<t)p.buff='';
     if(p.emote&&t-p.emote.at>1.65)p.emote=null;
-    if(m.map==='pirate')p.rock=Math.sin(t*1.7)*direction(p.team)*13;
     if(m.mode==='solo8'&&!m.players[p.mark].hp)p.mark=nextTarget(m,p);
     if(w.sky==='lights')for(const tool of p.picks)p.ready[tool]=Math.max(0,p.ready[tool]-dt);
     if(p.job==='medic'&&t>=(p.passive??12)){heal(m,p,weakest(m,p),26);p.passive=t+12;}
@@ -746,7 +748,7 @@ function worldTick(m,dt){
     }
     if(w.sky&&t>w.until)w.sky='';
     if(t>=m.nextDrop){
-      m.nextDrop=t+(m.map==='christmas'?10:20);
+      m.nextDrop=t+20;
       w.supply={x:410,y:220,at:t,key:pick(loot)};
     }
     if(w.supply){

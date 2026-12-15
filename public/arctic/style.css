@@ -585,11 +585,29 @@ body{min-width:0}
   .hosted .join .color-options span{gap:4px;padding:6px}
 }
 
-/* Preserve the proportions of the three original 16:9 paintings, including the moon. */
+/* Preserve the proportions of the 16:9 paintings. */
 .wide-sky .site .arena,.wide-sky .phone:not(.joystick) .phone-stage{background-size:100% auto;background-position:center 42%}
 @media(min-width:741px){
   .wide-sky .site.watching .arena{background-position:top center;background-size:103% auto}
 }
 @media(max-width:740px){
   .wide-sky .site[data-phase=lobby] .arena{background-position:top center}
+}
+
+/* The village panorama fills one battlefield without the extra side margins. */
+.lake-village .site .arena,.lake-village .phone:not(.joystick) .phone-stage{background-size:100% 100%}
+@media(min-width:741px){
+  .lake-village .site.watching .arena{background-size:100% 94%}
+}
+@media(max-width:740px){
+  .lake-village .site[data-phase=lobby] .arena{background-size:100% auto}
+}
+
+/* The panoramic Moon Base sheet is wider than the playfield. Keep Earth circular. */
+.moon-base .site .arena,.moon-base .phone:not(.joystick) .phone-stage{background-size:auto 100%;background-position:36% top}
+@media(min-width:741px){
+  .moon-base .site.watching .arena{background-size:auto 94%}
+}
+@media(max-width:740px){
+  .moon-base .site[data-phase=lobby] .arena{background-size:186% auto}
 }

@@ -21,7 +21,7 @@ export function encodeFrame(match) {
       action && [...pose(action), ms(action.at), +action.launched],
       aim && [aim.tool, ms(aim.since)],
       [p.nick,p.job,p.power,p.picks,p.suit,p.gear,p.maxHP,p.charge,ms(p.shield),ms(p.ice),ms(p.blind),ms(p.boost),
-       ms(p.catchAt),ms(p.rescueAt),p.drop,tenth(p.rock),p.cracks,p.emote,ms(p.dance),p.buff,ms(p.bonus),p.mark,+p.readyUp,p.vote,
+       ms(p.catchAt),ms(p.rescueAt),p.drop,0 /* reserved for older clients */,p.cracks,p.emote,ms(p.dance),p.buff,ms(p.bonus),p.mark,+p.readyUp,p.vote,
        p.arrived,p.lastThrow,p.picks.map(k=>ms(ready[k])),phase!=='playing'?Object.values(p.stats):null]];
   });
   const shots = projectiles.map(p => [p.id, index(p.owner), p.tool, tenth(p.x), tenth(p.y),
@@ -38,11 +38,11 @@ export function decodeFrame(frame) {
   const { map, phase, overtime, winner } = frame;
   const players = frame.seats.map(([id, color, bot, hp, next, snow, penguin, seal, walrus,
     duckUntil, duckReady, hit, action, windup, extra], i) => {
-    const [nick,job,power,picks,suit,gear,maxHP,charge,shield,ice,blind,boost,catchAt,rescueAt,drop,rock,cracks,emote,dance,buff,bonus,mark,readyUp,vote,arrived,lastThrow,cooldowns,scores]=extra;
+    const [nick,job,power,picks,suit,gear,maxHP,charge,shield,ice,blind,boost,catchAt,rescueAt,drop,,cracks,emote,dance,buff,bonus,mark,readyUp,vote,arrived,lastThrow,cooldowns,scores]=extra;
     const stats=defaultStats();
     if(scores)Object.keys(stats).forEach((k,n)=>stats[k]=scores[n]);
     return {nick,job,power,picks,suit,gear,maxHP,charge,shield:shield/1000,ice:ice/1000,blind:blind/1000,boost:boost/1000,
-    catchAt:catchAt/1000,rescueAt:rescueAt/1000,drop,rock:rock/10,cracks,emote,dance:dance/1000,buff,bonus:bonus/1000,mark,readyUp,vote,arrived,lastThrow,stats,
+    catchAt:catchAt/1000,rescueAt:rescueAt/1000,drop,cracks,emote,dance:dance/1000,buff,bonus:bonus/1000,mark,readyUp,vote,arrived,lastThrow,stats,
     id, map, team: SIDES[i >> 2], slot: i % 4, color: COLOR_KEYS[color], bot: Boolean(bot), connected: true,
     hp, next: next/1000, duckUntil: duckUntil/1000, duckReady: duckReady/1000,
     hitAt: hit == null ? null : hit/1000, koAt: hp ? null : hit/1000,
